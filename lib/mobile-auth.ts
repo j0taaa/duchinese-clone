@@ -1,4 +1,4 @@
-import { auth, authIpAddressHeaders } from "@/auth";
+import { authIpAddressHeaders, getAuth } from "@/auth";
 import { mobileJson } from "@/lib/mobile-api";
 
 type EmailAuthResult = {
@@ -28,7 +28,7 @@ export async function mobileEmailAuth(
     `/api/auth/${action}/email`,
     process.env.BETTER_AUTH_URL || "http://localhost:3000",
   );
-  const response = await auth.handler(
+  const response = await getAuth().handler(
     new Request(url, { method: "POST", headers, body: JSON.stringify(body) }),
   );
   const data = (await response.json().catch(() => ({}))) as EmailAuthResult;

@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { auth } from "@/auth";
+import { getAuth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 
 async function getSessionByToken(token: string) {
@@ -22,8 +22,12 @@ async function getSessionByToken(token: string) {
 }
 
 async function getCookieSession(requestHeaders: Headers) {
+  if (!requestHeaders.has("cookie")) {
+    return null;
+  }
+
   // Check the database so a revoked session is rejected even if its cookie cache is still valid.
-  const result = await auth.api.getSession({
+  const result = await getAuth().api.getSession({
     headers: requestHeaders,
     query: { disableCookieCache: true, disableRefresh: true },
   });

@@ -15,35 +15,43 @@ const devAllowedHosts = [
 
 export const authIpAddressHeaders = ["cf-connecting-ip", "x-forwarded-for"];
 
-export const auth = betterAuth({
-  secret: process.env.BETTER_AUTH_SECRET,
-  baseURL: isProduction
-    ? process.env.BETTER_AUTH_URL
-    : {
-        allowedHosts: devAllowedHosts,
-        protocol: "http",
-        fallback: process.env.BETTER_AUTH_URL || "http://localhost:3000",
+function createAuth() {
+  return betterAuth({
+    secret: process.env.BETTER_AUTH_SECRET,
+    baseURL: isProduction
+      ? process.env.BETTER_AUTH_URL
+      : {
+          allowedHosts: devAllowedHosts,
+          protocol: "http",
+          fallback: process.env.BETTER_AUTH_URL || "http://localhost:3000",
+        },
+    trustedOrigins: isProduction
+      ? []
+      : devAllowedHosts.map((host) => `http://${host}`),
+    advanced: {
+      ipAddress: {
+        ipAddressHeaders: authIpAddressHeaders,
       },
-  trustedOrigins: isProduction
-    ? []
-    : devAllowedHosts.map((host) => `http://${host}`),
-  advanced: {
-    ipAddress: {
-      ipAddressHeaders: authIpAddressHeaders,
     },
-  },
-  database: prismaAdapter(prisma, {
-    provider: "postgresql",
-  }),
-  plugins: [nextCookies()],
-  session: {
-    cookieCache: {
+    database: prismaAdapter(prisma, {
+      provider: "postgresql",
+    }),
+    plugins: [nextCookies()],
+    session: {
+      cookieCache: {
+        enabled: true,
+        maxAge: 60 * 5,
+      },
+    },
+    emailAndPassword: {
       enabled: true,
-      maxAge: 60 * 5,
+      autoSignIn: true,
     },
-  },
-  emailAndPassword: {
-    enabled: true,
-    autoSignIn: true,
-  },
-});
+  });
+}
+
+let auth: ReturnType<typeof createAuth> | undefined;
+
+export function getAuth() {
+  return (auth ??= createAuth());
+}
