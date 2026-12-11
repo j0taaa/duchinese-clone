@@ -1,12 +1,8 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 
 import { getServerSession } from "@/lib/session";
+import { storyIdBodySchema } from "@/lib/story-activity";
 import { markStoryRead } from "@/lib/story-service";
-
-const bodySchema = z.object({
-  storyId: z.string().min(1),
-});
 
 export async function POST(request: Request) {
   const session = await getServerSession();
@@ -15,7 +11,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, skipped: true });
   }
 
-  const parsed = bodySchema.safeParse(await request.json().catch(() => ({})));
+  const parsed = storyIdBodySchema.safeParse(await request.json().catch(() => ({})));
 
   if (!parsed.success) {
     return NextResponse.json(
@@ -24,7 +20,9 @@ export async function POST(request: Request) {
     );
   }
 
-  await markStoryRead(session.user.id, parsed.data.storyId);
+  if (!await markStoryRead(session.user.id, parsed.data.storyId)) {
+    return NextResponse.json({ ok: false, error: "Story not found." }, { status: 404 });
+  }
 
   return NextResponse.json({ ok: true });
 }

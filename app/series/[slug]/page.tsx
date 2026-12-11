@@ -21,8 +21,8 @@ type SeriesPageProps = {
 };
 
 export async function generateMetadata({ params }: SeriesPageProps) {
-  const { slug } = await params;
-  const series = await getAccessibleSeriesBySlug(slug);
+  const [{ slug }, session] = await Promise.all([params, getServerSession()]);
+  const series = await getAccessibleSeriesBySlug(slug, session?.user.id);
 
   if (!series) {
     return {

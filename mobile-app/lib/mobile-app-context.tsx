@@ -184,7 +184,7 @@ export function MobileAppProvider({ children }: { children: ReactNode }) {
     });
 
     try {
-      await mobileApi.trackView(storyId);
+      await mobileApi.trackView(sessionToken, storyId);
     } catch {
       /* keep optimistic state */
     }

@@ -3,7 +3,7 @@ import { Check, Eye } from "lucide-react";
 
 import { HskBadge } from "@/components/hsk-badge";
 import { StoryCover } from "@/components/story-cover";
-import { type AppStory } from "@/lib/stories";
+import { type StorySummary } from "@/lib/stories";
 
 export function StoryCard({
   story,
@@ -11,7 +11,7 @@ export function StoryCard({
   isRead = false,
   viewCount,
 }: {
-  story: AppStory;
+  story: StorySummary;
   showAuthor?: boolean;
   isRead?: boolean;
   viewCount?: number;

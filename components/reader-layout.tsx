@@ -8,13 +8,13 @@ import { ReaderContent } from "@/components/reader-content";
 import { StorySidebar } from "@/components/story-sidebar";
 import type { ReaderStory } from "@/lib/dictionary";
 import type { AppSeries } from "@/lib/series";
-import type { AppStory } from "@/lib/stories";
+import type { StorySummary } from "@/lib/stories";
 import { cn } from "@/lib/utils";
 
 type ReaderLayoutProps = {
-  stories: AppStory[];
+  stories: StorySummary[];
   story: ReaderStory;
-  series?: AppSeries | null;
+  series?: AppSeries<StorySummary> | null;
   readStoryIds?: string[];
 };
 
@@ -83,7 +83,7 @@ export function ReaderLayout({
   );
 }
 
-function SeriesStep({ story, direction }: { story: AppStory; direction: "previous" | "next" }) {
+function SeriesStep({ story, direction }: { story: StorySummary; direction: "previous" | "next" }) {
   const isNext = direction === "next";
 
   return (

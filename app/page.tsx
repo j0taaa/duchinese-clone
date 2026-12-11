@@ -1,30 +1,27 @@
-import { unstable_noStore as noStore } from "next/cache";
-
 import { AppHeader } from "@/components/app-header";
 import { LibraryScreen } from "@/components/library-screen";
-import { getSeriesStorySlugs, hydrateSeries } from "@/lib/series";
+import { hydrateSeries } from "@/lib/series";
 import { getServerSession } from "@/lib/session";
 import {
-  listGeneratedStoriesForUser,
-  listPublicStories,
+  listGeneratedStorySummariesForUser,
+  listVisibleStorySummaries,
   listReadStoryIdsForUser,
 } from "@/lib/story-service";
 import { getViewCounts } from "@/lib/view-buffer";
 
 export default async function Home() {
-  noStore();
   const session = await getServerSession();
   const [publicStories, latestUserStories, readStoryIds] = await Promise.all([
-    listPublicStories(),
-    session ? listGeneratedStoriesForUser(session.user.id) : Promise.resolve([]),
+    listVisibleStorySummaries(),
+    session ? listGeneratedStorySummariesForUser(session.user.id) : Promise.resolve([]),
     session ? listReadStoryIdsForUser(session.user.id) : Promise.resolve([]),
   ]);
 
-  const seriesStorySlugs = getSeriesStorySlugs(publicStories);
+  const publicSeries = hydrateSeries(publicStories);
+  const seriesStorySlugs = new Set(publicSeries.flatMap((series) => series.storySlugs));
   const standaloneStories = publicStories.filter(
     (story) => !seriesStorySlugs.has(story.slug)
   );
-  const publicSeries = hydrateSeries(publicStories);
 
   const allStoryIds = [
     ...new Set([
