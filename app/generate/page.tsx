@@ -1,5 +1,6 @@
 import { AppHeader } from "@/components/app-header";
 import { GenerateStudio } from "@/components/generate-studio";
+import { PageContainer, PageHeader } from "@/components/page";
 import { requireServerSession } from "@/lib/session";
 import { listGeneratedStoriesForUser } from "@/lib/story-service";
 
@@ -8,12 +9,16 @@ export default async function GeneratePage() {
   const recentStories = await listGeneratedStoriesForUser(session.user.id);
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top,_#fff9f7,_#f7f2ec_52%,_#f4efe8_100%)] text-[#202020]">
+    <main className="flex-1">
       <AppHeader active="generate" />
 
-      <div className="mx-auto w-full max-w-[1640px] px-4 py-5 sm:px-6 sm:py-8 xl:px-10">
+      <PageContainer>
+        <PageHeader
+          title="Generate a story"
+          description="Create a Chinese story or series at your reading level."
+        />
         <GenerateStudio recentStories={recentStories} />
-      </div>
+      </PageContainer>
     </main>
   );
 }

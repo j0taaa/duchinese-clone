@@ -1,7 +1,7 @@
+import { ArrowRight, Sparkles } from "lucide-react";
 import Link from "next/link";
-import { BarChart3, Sparkles } from "lucide-react";
 
-import { Prisma } from "@/lib/generated/prisma/client";
+import { EmptyState, SectionHeader } from "@/components/page";
 import {
   DEFAULT_OPENROUTER_CHAT_URL,
   DEFAULT_OPENROUTER_MODEL,
@@ -10,22 +10,8 @@ import {
 } from "@/lib/openrouter-config";
 import type { AiUsageProfileRow, AiUsageProfileSummary } from "@/lib/story-service";
 
-function formatInt(n: number) {
-  return n.toLocaleString();
-}
-
-function formatCredits(value: Prisma.Decimal | null) {
-  if (value === null) {
-    return "—";
-  }
-  return value.toString();
-}
-
-function formatRowCredits(value: AiUsageProfileRow["costCredits"]) {
-  if (value === null) {
-    return "—";
-  }
-  return value.toString();
+function formatInt(value: number | null) {
+  return value?.toLocaleString() ?? "—";
 }
 
 export function ProfileAiUsage({
@@ -40,135 +26,101 @@ export function ProfileAiUsage({
   const showDefaultsHint =
     model === DEFAULT_OPENROUTER_MODEL && chatUrl === DEFAULT_OPENROUTER_CHAT_URL;
 
+  const stats = [
+    { label: "Generations", value: formatInt(summary.generationCount) },
+    { label: "Total tokens", value: formatInt(summary.totalTokens) },
+    {
+      label: "Prompt / completion tokens",
+      value: `${formatInt(summary.totalPromptTokens)} / ${formatInt(summary.totalCompletionTokens)}`,
+    },
+    { label: "OpenRouter credits", value: summary.totalCostCredits?.toString() ?? "—" },
+  ];
+
   return (
-    <div className="space-y-8">
-      <div className="space-y-3">
-        <p className="inline-flex items-center gap-2 rounded-full border border-[#edd8cf] bg-[#fff7f3] px-3 py-1 text-xs font-semibold tracking-[0.16em] text-[#c66052] uppercase">
-          <Sparkles className="size-3.5" />
-          AI generation
-        </p>
-        <h2 className="text-xl font-semibold tracking-tight text-[#241815] sm:text-2xl">
-          Model &amp; usage
-        </h2>
-        <p className="text-sm leading-6 text-[#6f625c]">
-          Lessons are generated with the app&apos;s OpenRouter key. Usage below is billed to the
-          project; we record OpenRouter-reported tokens and cost per account for transparency.
-        </p>
-      </div>
+    <section id="ai-usage" className="min-w-0 scroll-mt-20">
+      <SectionHeader
+        title="AI generation"
+        description="HanziLane records the tokens and credits OpenRouter reports for your generations. The project covers the cost."
+      />
 
-      <div className="rounded-[22px] border border-[#ebe2da] bg-[#fcfaf7] p-5 sm:rounded-[28px] sm:p-6">
-        <p className="text-xs font-semibold tracking-[0.14em] text-[#8a7b73] uppercase">
-          Active model
-        </p>
-        <p className="mt-2 font-mono text-sm text-[#241815]">{model}</p>
-        <p className="mt-1 break-all font-mono text-xs text-[#7a6d66]">{chatUrl}</p>
-        {showDefaultsHint ? (
-          <p className="mt-3 text-xs text-[#8a7b73]">
-            Defaults: <span className="font-mono">{DEFAULT_OPENROUTER_MODEL}</span> via OpenRouter.
-            Override with <span className="font-mono">OPENROUTER_MODEL</span> /{" "}
-            <span className="font-mono">OPENROUTER_CHAT_URL</span> in server env.
-          </p>
-        ) : null}
-      </div>
-
-      <div className="rounded-[22px] border border-[#ebe2da] bg-white p-5 sm:rounded-[28px] sm:p-6">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex size-10 items-center justify-center rounded-full bg-[#fff3ef] text-[#d14f43]">
-            <BarChart3 className="size-5" />
-          </div>
-          <div>
-            <p className="text-sm font-semibold text-[#241815]">Your generation totals</p>
-            <p className="text-xs text-[#8a7b73]">
-              OpenRouter cost is shown in credits as returned by the API (not a charge to you in the
-              app).
-            </p>
-          </div>
-        </div>
-
-        <dl className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-[#f0e8e2] bg-[#fffcfa] px-4 py-3">
-            <dt className="text-xs font-medium text-[#8a7b73]">Generations</dt>
-            <dd className="mt-1 text-lg font-semibold tabular-nums text-[#241815]">
-              {formatInt(summary.generationCount)}
-            </dd>
-          </div>
-          <div className="rounded-2xl border border-[#f0e8e2] bg-[#fffcfa] px-4 py-3">
-            <dt className="text-xs font-medium text-[#8a7b73]">Total tokens</dt>
-            <dd className="mt-1 text-lg font-semibold tabular-nums text-[#241815]">
-              {formatInt(summary.totalTokens)}
-            </dd>
-          </div>
-          <div className="rounded-2xl border border-[#f0e8e2] bg-[#fffcfa] px-4 py-3">
-            <dt className="text-xs font-medium text-[#8a7b73]">Prompt / completion</dt>
-            <dd className="mt-1 text-sm font-semibold tabular-nums text-[#241815]">
-              {formatInt(summary.totalPromptTokens)} / {formatInt(summary.totalCompletionTokens)}
-            </dd>
-          </div>
-          <div className="rounded-2xl border border-[#f0e8e2] bg-[#fffcfa] px-4 py-3">
-            <dt className="text-xs font-medium text-[#8a7b73]">OpenRouter cost (credits)</dt>
-            <dd className="mt-1 text-lg font-semibold tabular-nums text-[#241815]">
-              {formatCredits(summary.totalCostCredits)}
-            </dd>
-          </div>
+      <div className="space-y-6 rounded-2xl border border-border bg-card p-4 shadow-card sm:p-6">
+        <dl className="grid grid-cols-2 gap-3">
+          {stats.map(({ label, value }) => (
+            <div key={label} className="min-w-0 rounded-xl bg-surface-sunken p-3 sm:p-4">
+              <dt className="text-sm text-muted-foreground">{label}</dt>
+              <dd className="mt-1 wrap-break-word text-xl font-semibold tabular-nums">{value}</dd>
+            </div>
+          ))}
         </dl>
+
+        <div className="min-w-0 border-t border-border pt-5">
+          <h3 className="text-base font-semibold">Active model</h3>
+          <p className="mt-2 wrap-break-word font-mono text-sm">{model}</p>
+          <p className="mt-1 wrap-break-word font-mono text-xs text-muted-foreground">{chatUrl}</p>
+          {showDefaultsHint ? (
+            <p className="mt-3 wrap-break-word text-xs text-muted-foreground">
+              The server uses OpenRouter defaults. Set <code>OPENROUTER_MODEL</code> or{" "}
+              <code>OPENROUTER_CHAT_URL</code> to change them.
+            </p>
+          ) : null}
+        </div>
       </div>
 
-      <div className="space-y-3">
-        <h3 className="text-sm font-semibold text-[#4f433d]">Recent activity</h3>
-        {recent.length === 0 ? (
-          <p className="rounded-[20px] border border-[#ebe2da] bg-[#fcfaf7] px-4 py-4 text-sm text-[#6f625c]">
-            No generations recorded yet.{" "}
-            <Link href="/generate" className="font-medium text-[#c66052] underline-offset-2 hover:underline">
-              Generate a lesson
-            </Link>{" "}
-            to see usage here.
-          </p>
+      <div className="mt-8 space-y-3">
+        <h3 className="text-base font-semibold">Recent activity</h3>
+        {recent.length ? (
+          <ul className="divide-y divide-border rounded-2xl border border-border bg-card px-4 shadow-card sm:px-5">
+            {recent.map((row) => (
+              <li key={row.id} className="py-4">
+                <div className="flex flex-wrap items-center justify-between gap-x-4">
+                  {row.story ? (
+                    <Link
+                      href={`/stories/${row.story.slug}`}
+                      prefetch={false}
+                      className="inline-flex min-h-9 min-w-0 items-center py-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline"
+                    >
+                      <span className="wrap-break-word">{row.story.titleTranslation}</span>
+                    </Link>
+                  ) : (
+                    <p className="text-sm font-medium">Generation</p>
+                  )}
+                  <time dateTime={row.createdAt.toISOString()} className="text-xs tabular-nums text-muted-foreground">
+                    {row.createdAt.toLocaleString()}
+                  </time>
+                </div>
+                <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Total tokens</dt>
+                    <dd className="tabular-nums">{formatInt(row.totalTokens)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Prompt / completion</dt>
+                    <dd className="tabular-nums">{formatInt(row.promptTokens)} / {formatInt(row.completionTokens)}</dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-xs text-muted-foreground">Credits</dt>
+                    <dd className="wrap-break-word tabular-nums">{row.costCredits?.toString() ?? "—"}</dd>
+                  </div>
+                </dl>
+              </li>
+            ))}
+          </ul>
         ) : (
-          <div className="overflow-x-auto rounded-[22px] border border-[#ebe2da] bg-white">
-            <table className="min-w-full text-left text-sm">
-              <thead className="border-b border-[#f0e8e2] bg-[#fcfaf7] text-xs font-semibold tracking-wide text-[#8a7b73] uppercase">
-                <tr>
-                  <th className="px-4 py-3">When</th>
-                  <th className="px-4 py-3">Cost (credits)</th>
-                  <th className="px-4 py-3">Tokens</th>
-                  <th className="px-4 py-3">Lesson</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#f5eeea]">
-                {recent.map((row) => (
-                  <tr key={row.id} className="text-[#4f433d]">
-                    <td className="whitespace-nowrap px-4 py-3 tabular-nums text-[#6f625c]">
-                      {row.createdAt.toLocaleString()}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-mono text-xs">
-                      {formatRowCredits(row.costCredits)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 tabular-nums text-xs">
-                      {row.totalTokens != null ? formatInt(row.totalTokens) : "—"}
-                      <span className="block text-[10px] font-normal text-[#9a8f88]">
-                        p {row.promptTokens != null ? formatInt(row.promptTokens) : "—"} / c{" "}
-                        {row.completionTokens != null ? formatInt(row.completionTokens) : "—"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      {row.story ? (
-                        <Link
-                          href={`/stories/${row.story.slug}`}
-                          className="font-medium text-[#c66052] underline-offset-2 hover:underline"
-                        >
-                          {row.story.titleTranslation}
-                        </Link>
-                      ) : (
-                        <span className="text-[#9a8f88]">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <EmptyState
+            icon={<Sparkles />}
+            title="No generations recorded yet"
+            action={
+              <Link
+                href="/generate"
+                prefetch={false}
+                className="inline-flex h-9 items-center gap-2 rounded-full border border-border bg-surface px-4 text-sm font-medium transition-colors hover:bg-muted"
+              >
+                Generate a lesson <ArrowRight className="size-4" aria-hidden="true" />
+              </Link>
+            }
+          />
         )}
       </div>
-    </div>
+    </section>
   );
 }

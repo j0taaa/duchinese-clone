@@ -1,83 +1,46 @@
 "use client";
 
-import Link from "next/link";
 import {
+  ArrowRight,
   BookOpenText,
   Layers3,
   Loader2,
-  MessageCircleMore,
-  NotebookPen,
   RefreshCw,
-  ScanSearch,
   Sparkles,
-  TextCursorInput,
+  type LucideIcon,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 
-import { Button } from "@/components/ui/button";
+import { HskBadge } from "@/components/hsk-badge";
+import { EmptyState, SectionHeader } from "@/components/page";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { getHskLabel, hskLevelValues, type AppStory, type HskLevel } from "@/lib/stories";
 import { cn } from "@/lib/utils";
-import { type AppStory, getHskLabel, type HskLevel } from "@/lib/stories";
 
 const promptSuggestions = [
-  "Two classmates trying to find a quiet cafe to study in.",
-  "A neighborhood morning where someone buys breakfast before work.",
-  "A journal entry about taking the subway home after Chinese class.",
-  "Three friends planning a weekend walk by the river.",
+  { label: "Study café", prompt: "Two classmates trying to find a quiet cafe to study in." },
+  {
+    label: "Breakfast before work",
+    prompt: "A neighborhood morning where someone buys breakfast before work.",
+  },
+  { label: "Subway ride", prompt: "A journal entry about taking the subway home after Chinese class." },
+  { label: "Weekend by the river", prompt: "Three friends planning a weekend walk by the river." },
 ];
 
 const creationModes = [
-  {
-    value: "story",
-    label: "Story",
-    description: "One standalone lesson to read right away.",
-    icon: BookOpenText,
-  },
-  {
-    value: "series",
-    label: "Series",
-    description: "Three connected episodes in one go—same level, tone, and a light story arc.",
-    icon: Layers3,
-  },
+  { value: "story", label: "Single story", description: "One standalone lesson.", icon: BookOpenText },
+  { value: "series", label: "Series", description: "Three connected episodes.", icon: Layers3 },
 ] as const;
 
 const lessonTypes = [
-  {
-    value: "dialogue",
-    label: "Dialogue",
-    description: "Natural back-and-forth conversation.",
-    icon: MessageCircleMore,
-  },
-  {
-    value: "story",
-    label: "Narrative",
-    description: "A short scene or event with flow.",
-    icon: TextCursorInput,
-  },
-  {
-    value: "journal",
-    label: "Journal",
-    description: "First-person and reflective.",
-    icon: NotebookPen,
-  },
-] as const satisfies ReadonlyArray<{
-  value: AppStory["type"];
-  label: string;
-  description: string;
-  icon: typeof MessageCircleMore;
-}>;
+  { value: "dialogue", label: "Dialogue", description: "A back-and-forth conversation." },
+  { value: "story", label: "Narrative", description: "A short scene or event." },
+  { value: "journal", label: "Journal", description: "A first-person reflection." },
+] as const;
 
-const hskOptions = [
-  { value: "1", label: "HSK 1" },
-  { value: "2", label: "HSK 2" },
-  { value: "3", label: "HSK 3" },
-  { value: "4", label: "HSK 4" },
-  { value: "5", label: "HSK 5" },
-  { value: "6", label: "HSK 6" },
-] as const satisfies ReadonlyArray<{
-  value: HskLevel;
-  label: string;
-}>;
+const hskOptions = hskLevelValues.map((value) => ({ value, label: getHskLabel(value) }));
 
 const lengthOptions = [
   { value: "short", label: "Short" },
@@ -88,19 +51,21 @@ const lengthOptions = [
 const visibilityOptions = [
   { value: "private_user", label: "Private" },
   { value: "public_user", label: "Public" },
-] as const satisfies ReadonlyArray<{
-  value: AppStory["visibility"];
-  label: string;
-}>;
+] as const;
+
+const topicOptions = [
+  { value: "random", label: "Surprise me" },
+  { value: "custom", label: "Custom topic" },
+] as const;
 
 type ReviewCharacter = {
   hanzi: string;
   pinyin: string | null;
   definition: string | null;
   hskLevel: HskLevel;
-  readCount: number;
-  lastReadAt: string | null;
 };
+
+type ReviewResult = { nonce: number; characters: ReviewCharacter[]; error?: string };
 
 export function GenerateStudio({ recentStories }: { recentStories: AppStory[] }) {
   const router = useRouter();
@@ -108,555 +73,468 @@ export function GenerateStudio({ recentStories }: { recentStories: AppStory[] })
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [topic, setTopic] = useState("");
-  const [useCustomTopic, setUseCustomTopic] = useState(false);
+  const [topicMode, setTopicMode] = useState<"random" | "custom">("random");
   const [hskLevel, setHskLevel] = useState<HskLevel>("2");
-  const [type, setType] = useState<AppStory["type"]>("dialogue");
-  const [length, setLength] = useState<"short" | "medium" | "long">("short");
+  const [type, setType] = useState<(typeof lessonTypes)[number]["value"]>("dialogue");
+  const [length, setLength] = useState<(typeof lengthOptions)[number]["value"]>("short");
   const [visibility, setVisibility] =
-    useState<AppStory["visibility"]>("private_user");
+    useState<(typeof visibilityOptions)[number]["value"]>("private_user");
   const [creationMode, setCreationMode] =
     useState<(typeof creationModes)[number]["value"]>("story");
   const [useVocabularyTargets, setUseVocabularyTargets] = useState(false);
-  const [reviewCharacters, setReviewCharacters] = useState<ReviewCharacter[]>([]);
-  const [reviewCharactersError, setReviewCharactersError] = useState<string | null>(null);
-  const [isLoadingReviewCharacters, setIsLoadingReviewCharacters] = useState(false);
-  const [reviewCharactersNonce, setReviewCharactersNonce] = useState(0);
+  const [reviewResult, setReviewResult] = useState<ReviewResult | null>(null);
+  const [reviewNonce, setReviewNonce] = useState(0);
 
-  const helperCopy = useMemo(() => {
-    if (creationMode === "series") {
-      return "Pick HSK level, lesson type, and length—the model writes three linked episodes you can open from your new series page.";
-    }
+  const includesReview = topicMode === "random" && useVocabularyTargets;
+  const currentReview = includesReview && reviewResult?.nonce === reviewNonce ? reviewResult : null;
+  const isLoadingReview = includesReview && !currentReview;
+  const isSeries = creationMode === "series";
+  const lessonType = lessonTypes.find((option) => option.value === type);
 
-    return "Set the lesson style, length, and difficulty. If you leave the topic empty, HanziLane will pick a random idea.";
-  }, [creationMode]);
-
-  const shouldShowReviewCharacters =
-    !useCustomTopic && (creationMode === "story" || creationMode === "series");
+  function requestNewReview() {
+    setReviewNonce((current) => current + 1);
+  }
 
   useEffect(() => {
-    if (!shouldShowReviewCharacters || !useVocabularyTargets) {
-      setReviewCharacters([]);
-      setReviewCharactersError(null);
-      setIsLoadingReviewCharacters(false);
-      return;
-    }
+    if (!includesReview) return;
 
     const controller = new AbortController();
+    const fallbackError = "Could not load overdue vocabulary suggestions.";
 
     async function loadReviewCharacters() {
-      setIsLoadingReviewCharacters(true);
-      setReviewCharactersError(null);
-
       try {
-        const response = await fetch(
-          `/api/stories/review-characters?hskLevel=${hskLevel}`,
-          {
-            method: "GET",
-            signal: controller.signal,
-            cache: "no-store",
-          },
-        );
-
+        const response = await fetch(`/api/stories/review-characters?hskLevel=${hskLevel}`, {
+          method: "GET",
+          signal: controller.signal,
+          cache: "no-store",
+        });
         const data = (await response.json()) as {
           error?: string;
           characters?: ReviewCharacter[];
         };
 
-        if (!response.ok) {
-          setReviewCharacters([]);
-          setReviewCharactersError(
-            data.error ?? "Could not load overdue vocabulary suggestions.",
-          );
-          return;
-        }
-
-        setReviewCharacters(data.characters ?? []);
-      } catch (fetchError) {
-        if (controller.signal.aborted) {
-          return;
-        }
-
-        setReviewCharacters([]);
-        setReviewCharactersError(
-          fetchError instanceof Error
-            ? fetchError.message
-            : "Could not load overdue vocabulary suggestions.",
-        );
-      } finally {
         if (!controller.signal.aborted) {
-          setIsLoadingReviewCharacters(false);
+          setReviewResult({
+            nonce: reviewNonce,
+            characters: response.ok ? (data.characters ?? []) : [],
+            error: response.ok ? undefined : (data.error ?? fallbackError),
+          });
+        }
+      } catch (fetchError) {
+        if (!controller.signal.aborted) {
+          setReviewResult({
+            nonce: reviewNonce,
+            characters: [],
+            error: fetchError instanceof Error ? fetchError.message : fallbackError,
+          });
         }
       }
     }
 
     void loadReviewCharacters();
-
-    return () => {
-      controller.abort();
-    };
-  }, [hskLevel, reviewCharactersNonce, shouldShowReviewCharacters, useVocabularyTargets]);
+    return () => controller.abort();
+  }, [hskLevel, includesReview, reviewNonce]);
 
   function submitGeneration() {
     setError(null);
     setSuccess(null);
 
     startTransition(async () => {
-      const response = await fetch("/api/stories/generate", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          creationMode,
-          topic: useCustomTopic ? topic : "",
-          hskLevel,
-          type,
-          length,
-          visibility,
-          useVocabularyTargets: shouldShowReviewCharacters && useVocabularyTargets,
-          reviewCharacters: reviewCharacters.map((entry) => entry.hanzi),
-        }),
-      });
+      try {
+        const response = await fetch("/api/stories/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            creationMode,
+            topic: topicMode === "custom" ? topic : "",
+            hskLevel,
+            type,
+            length,
+            visibility,
+            useVocabularyTargets: includesReview,
+            reviewCharacters: currentReview?.characters.map((entry) => entry.hanzi) ?? [],
+          }),
+        });
 
-      const data = (await response.json()) as {
-        error?: string;
-        kind?: "story" | "series";
-        story?: { slug: string; titleTranslation: string };
-        series?: { slug: string; titleTranslation: string };
-        firstStory?: { slug: string; titleTranslation: string };
-      };
+        const data = (await response.json()) as {
+          error?: string;
+          kind?: "story" | "series";
+          story?: { slug: string; titleTranslation: string };
+          series?: { slug: string; titleTranslation: string };
+        };
 
-      if (!response.ok) {
-        setError(data.error ?? "Failed to generate.");
-        return;
+        if (!response.ok) {
+          setError(data.error ?? "Failed to generate.");
+          return;
+        }
+
+        if (data.kind === "series" && data.series?.slug) {
+          setSuccess(`Saved series "${data.series.titleTranslation}".`);
+          router.push(`/series/${data.series.slug}`);
+          router.refresh();
+          return;
+        }
+
+        if (data.story?.slug) {
+          setSuccess(`Saved "${data.story.titleTranslation ?? "your story"}".`);
+          router.push(`/stories/${data.story.slug}`);
+          router.refresh();
+          return;
+        }
+
+        setError("HanziLane didn’t receive a story to open.");
+      } catch {
+        setError("Could not complete the generation request. Please try again.");
       }
-
-      if (data.kind === "series" && data.series?.slug) {
-        setSuccess(`Saved series "${data.series.titleTranslation}".`);
-        router.push(`/series/${data.series.slug}`);
-        router.refresh();
-        return;
-      }
-
-      setSuccess(`Saved "${data.story?.titleTranslation ?? "your story"}".`);
-      router.push(`/stories/${data.story?.slug}`);
-      router.refresh();
     });
   }
 
+  function clearTopic() {
+    setTopic("");
+    setTopicMode("random");
+    setUseVocabularyTargets(false);
+    setReviewResult(null);
+    requestNewReview();
+    setError(null);
+    setSuccess(null);
+  }
+
   return (
-    <div className="space-y-6 sm:space-y-8">
-      <section className="rounded-[24px] border border-white/70 bg-white/92 p-4 shadow-[0_24px_80px_-54px_rgba(92,46,24,0.42)] sm:rounded-[34px] sm:p-7 xl:p-8">
-          <div className="space-y-6 sm:space-y-8">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-              <div className="space-y-2">
-                <p className="inline-flex items-center gap-2 rounded-full border border-[#edd8cf] bg-[#fff7f3] px-3 py-1 text-xs font-semibold tracking-[0.16em] text-[#c66052] uppercase">
-                  <Sparkles className="size-3.5" />
-                  AI lesson builder
-                </p>
-                <h1 className="text-[1.45rem] font-semibold tracking-tight text-[#241815] sm:text-4xl">
-                  Generate something new to read
-                </h1>
-                <p className="max-w-3xl text-sm leading-6 text-[#6d615b] sm:leading-7">
-                  {helperCopy}
-                </p>
-              </div>
-
-              <div className="self-start rounded-full border border-[#eadcd2] bg-[#fcf8f4] px-4 py-2 text-sm text-[#6c5f58]">
-                {recentStories.length} saved {recentStories.length === 1 ? "lesson" : "lessons"}
+    <div className="flex flex-col gap-12 pb-12">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          submitGeneration();
+        }}
+      >
+        <fieldset
+          disabled={isPending}
+          className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_20rem]"
+        >
+          <legend className="sr-only">Generation options</legend>
+          <div className="min-w-0 divide-y divide-border rounded-2xl border border-border bg-card shadow-card">
+            <div className="space-y-5 p-4 sm:p-6">
+              <RadioOptions
+                label="Format"
+                name="creation-mode"
+                options={creationModes}
+                value={creationMode}
+                onChange={setCreationMode}
+                cards
+              />
+              <RadioOptions
+                label="HSK level"
+                name="hsk-level"
+                options={hskOptions}
+                value={hskLevel}
+                onChange={(value) => {
+                  setHskLevel(value);
+                  requestNewReview();
+                }}
+              />
+              <div className="grid gap-5 sm:grid-cols-2">
+                <RadioOptions
+                  label="Lesson style"
+                  name="lesson-type"
+                  options={lessonTypes}
+                  value={type}
+                  onChange={setType}
+                  description={lessonType?.description}
+                />
+                <RadioOptions
+                  label={isSeries ? "Episode length" : "Length"}
+                  name="lesson-length"
+                  options={lengthOptions}
+                  value={length}
+                  onChange={setLength}
+                />
               </div>
             </div>
 
-            <div className="grid gap-3 sm:gap-4 xl:grid-cols-2">
-              {creationModes.map((option) => {
-                const Icon = option.icon;
+            <div className="space-y-4 p-4 sm:p-6">
+              <RadioOptions
+                label="Topic"
+                name="topic-mode"
+                options={topicOptions}
+                value={topicMode}
+                onChange={(value) => {
+                  setTopicMode(value);
+                  requestNewReview();
+                }}
+              />
 
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    onClick={() => setCreationMode(option.value)}
-                    className={cn(
-                      "flex items-start gap-3 rounded-[22px] border px-4 py-4 text-left transition-all sm:gap-4 sm:rounded-[28px] sm:px-5 sm:py-5",
-                      creationMode === option.value
-                        ? "border-[#f0cfc1] bg-[#fff7f3] shadow-[0_16px_40px_-28px_rgba(92,46,24,0.28)]"
-                        : "border-[#ecdfd5] bg-[#fcfaf7] hover:border-[#e3d2c7] hover:bg-white",
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "mt-0.5 inline-flex size-10 shrink-0 items-center justify-center rounded-2xl sm:size-11",
-                        creationMode === option.value
-                          ? "bg-[#ea4e47] text-white"
-                          : "bg-white text-[#715f57]",
-                      )}
-                    >
-                      <Icon className="size-5" />
-                    </span>
-                    <span className="space-y-1">
-                      <span className="block text-[0.95rem] font-semibold text-[#241815] sm:text-lg">
-                        {option.label}
-                      </span>
-                      <span className="block text-sm leading-5 text-[#6d615b] sm:leading-6">
-                        {option.description}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="space-y-4 rounded-[22px] border border-[#ece0d7] bg-[#fcfaf7] p-4 sm:rounded-[30px] sm:p-5">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="space-y-1">
-                  <p className="flex items-center gap-2 text-sm font-medium text-[#4f433d]">
-                    <ScanSearch className="size-4" />
-                    Topic or direction
-                  </p>
-                  <p className="text-sm leading-5 text-[#6d615b] sm:leading-6">
-                    Leave this off for a random idea, or turn it on to guide the generation.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setUseCustomTopic((current) => !current)}
-                  className={cn(
-                    "inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition-colors",
-                    useCustomTopic
-                      ? "border-[#f0cfc1] bg-[#fff0ea] text-[#b25045]"
-                      : "border-[#e5d8cf] bg-white text-[#5f534d] hover:bg-[#faf4ef]",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "size-2.5 rounded-full",
-                      useCustomTopic ? "bg-[#ea4e47]" : "bg-[#d4c5bc]",
-                    )}
-                  />
-                  {useCustomTopic ? "Using custom topic" : "Use random topic"}
-                </button>
-              </div>
-
-              {useCustomTopic ? (
-                <>
+              {topicMode === "custom" ? (
+                <div className="space-y-3">
+                  <label htmlFor="story-topic" className="block text-sm font-medium">
+                    What should the {isSeries ? "series" : "story"} be about?
+                  </label>
                   <textarea
+                    id="story-topic"
                     value={topic}
                     onChange={(event) => setTopic(event.target.value)}
-                    placeholder="Describe the scene, setting, or subject you want."
-                    className="min-h-36 w-full rounded-[20px] border border-[#e4d8cf] bg-white px-4 py-4 text-sm leading-6 text-[#241815] outline-none transition-colors placeholder:text-[#a2958e] focus:border-[#d8b1a6] sm:min-h-44 sm:rounded-[28px] sm:px-5 sm:leading-7"
+                    placeholder="Describe a scene, setting, or subject…"
+                    aria-describedby="topic-hint"
+                    className="min-h-28 w-full resize-y rounded-xl border border-input bg-surface-sunken px-4 py-3 text-base outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-ring focus:ring-4 focus:ring-ring/20 disabled:opacity-60"
                   />
-
-                  <div className="flex flex-wrap gap-2 sm:gap-3">
-                    {promptSuggestions.map((item) => (
-                      <button
-                        key={item}
+                  <p id="topic-hint" className="text-sm text-muted-foreground">
+                    Leave it blank for a random idea, or start with a suggestion.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {promptSuggestions.map(({ label, prompt }) => (
+                      <Button
+                        key={label}
                         type="button"
-                        onClick={() => setTopic(item)}
-                        className="rounded-full border border-[#e8dacf] bg-white px-4 py-2 text-sm text-[#564943] hover:bg-[#faf4ef]"
+                        variant="outline"
+                        className="max-w-full whitespace-normal"
+                        onClick={() => setTopic(prompt)}
                       >
-                        {item}
-                      </button>
+                        {label}
+                      </Button>
                     ))}
                   </div>
-                </>
-              ) : null}
-            </div>
-
-            <div className="grid gap-4 sm:gap-5 xl:grid-cols-[1.25fr_0.95fr]">
-              <div className="space-y-4 rounded-[22px] border border-[#ece0d7] bg-[#fcfaf7] p-4 sm:rounded-[30px] sm:p-5">
-                <div className="space-y-1">
-                  <p className="text-sm font-medium text-[#4f433d]">Lesson format</p>
-                  <p className="text-sm leading-5 text-[#6d615b] sm:leading-6">
-                    Pick the style that best matches the reading experience you want.
-                  </p>
                 </div>
-                <div className="grid gap-2.5 sm:grid-cols-3 sm:gap-3">
-                  {lessonTypes.map((option) => {
-                    const Icon = option.icon;
-
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        onClick={() => setType(option.value)}
-                        className={cn(
-                          "rounded-[18px] border px-3.5 py-3.5 text-left transition-all sm:rounded-[24px] sm:px-4 sm:py-4",
-                          type === option.value
-                            ? "border-[#f0cfc1] bg-[#fff7f3]"
-                            : "border-[#eadcd2] bg-white hover:bg-[#fffdfa]",
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            "mb-3 inline-flex size-10 items-center justify-center rounded-2xl",
-                            type === option.value
-                              ? "bg-[#ea4e47] text-white"
-                              : "bg-[#f8f2ec] text-[#6b5950]",
-                          )}
-                        >
-                          <Icon className="size-4.5" />
-                        </span>
-                        <p className="text-sm font-semibold text-[#241815] sm:text-base">
-                          {option.label}
-                        </p>
-                        <p className="mt-1 text-sm leading-5 text-[#6d615b] sm:leading-6">
-                          {option.description}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-4 rounded-[22px] border border-[#ece0d7] bg-[#fcfaf7] p-4 sm:rounded-[30px] sm:p-5">
-                <div className="grid gap-4 sm:grid-cols-3 xl:grid-cols-1">
-                  <SelectPills
-                    label="HSK level"
-                    value={hskLevel}
-                    onChange={setHskLevel}
-                    options={hskOptions}
-                  />
-                  <SelectPills
-                    label="Length"
-                    value={length}
-                    onChange={setLength}
-                    options={lengthOptions}
-                  />
-                  <SelectPills
-                    label="Visibility"
-                    value={visibility}
-                    onChange={setVisibility}
-                    options={visibilityOptions}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {shouldShowReviewCharacters ? (
-              <div className="space-y-4 rounded-[22px] border border-[#ece0d7] bg-[#fcfaf7] p-4 sm:rounded-[30px] sm:p-5">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="space-y-1">
-                    <p className="flex items-center gap-2 text-sm font-medium text-[#4f433d]">
-                      <Sparkles className="size-4" />
-                      Use overdue vocabulary
-                    </p>
-                    <p className="text-sm leading-5 text-[#6d615b] sm:leading-6">
-                      For random topics, HanziLane can weave in a few characters you have not seen for the longest time from HSK {hskLevel} or below.
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setUseVocabularyTargets((current) => !current)}
-                    className={cn(
-                      "inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition-colors",
-                      useVocabularyTargets
-                        ? "border-[#dceadb] bg-[#f4fbf3] text-[#357253]"
-                        : "border-[#e5d8cf] bg-white text-[#5f534d] hover:bg-[#faf4ef]",
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "size-2.5 rounded-full",
-                        useVocabularyTargets ? "bg-[#4c9a69]" : "bg-[#d4c5bc]",
-                      )}
+              ) : (
+                <div className="space-y-3">
+                  <label className="flex min-h-9 cursor-pointer items-start gap-3 rounded-xl bg-surface-sunken px-3 py-3 has-disabled:cursor-default has-disabled:opacity-60">
+                    <input
+                      type="checkbox"
+                      checked={useVocabularyTargets}
+                      onChange={(event) => {
+                        setUseVocabularyTargets(event.target.checked);
+                        requestNewReview();
+                      }}
+                      aria-describedby="review-hint"
+                      className="mt-0.5 size-4 shrink-0 accent-primary"
                     />
-                    {useVocabularyTargets ? "Review boost on" : "Review boost off"}
-                  </button>
-                </div>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium">Use overdue vocabulary</span>
+                      <span id="review-hint" className="mt-0.5 block text-sm text-muted-foreground">
+                        Include characters you haven’t seen in a while, at HSK {hskLevel} or below.
+                      </span>
+                    </span>
+                  </label>
 
-                {useVocabularyTargets ? (
-                  <div className="space-y-3 rounded-[18px] border border-[#e7ddd6] bg-white p-4 sm:rounded-[24px] sm:p-5">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                      <div>
-                        <p className="text-sm font-medium text-[#332722]">Chosen characters</p>
-                        <p className="text-sm leading-5 text-[#71645d] sm:leading-6">
-                          We randomly pick 3 or 4 from your top 20 stalest characters.
+                  {includesReview ? (
+                    <div className="space-y-3 rounded-xl border border-border p-3 sm:p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm font-medium">Chosen characters</p>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={isLoadingReview}
+                          onClick={requestNewReview}
+                        >
+                          <RefreshCw aria-hidden="true" className={cn(isLoadingReview && "animate-spin")} />
+                          Pick another set
+                        </Button>
+                      </div>
+                      {isLoadingReview ? (
+                        <p role="status" className="text-sm text-muted-foreground">
+                          Loading vocabulary picks…
                         </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setReviewCharactersNonce((current) => current + 1)}
-                        disabled={isLoadingReviewCharacters}
-                        className="inline-flex items-center gap-2 self-start rounded-full border border-[#e5d8cf] bg-[#fcfaf7] px-3 py-2 text-sm font-medium text-[#5f534d] transition-colors hover:bg-[#faf4ef] disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        <RefreshCw className={cn("size-3.5", isLoadingReviewCharacters && "animate-spin")} />
-                        Pick another set
-                      </button>
-                    </div>
-
-                    {reviewCharactersError ? (
-                      <div className="rounded-2xl border border-[#f2c2bc] bg-[#fff2f0] px-4 py-3 text-sm text-[#a03d34]">
-                        {reviewCharactersError}
-                      </div>
-                    ) : null}
-
-                    {isLoadingReviewCharacters ? (
-                      <div className="rounded-2xl border border-dashed border-[#e4d8cf] bg-[#fcfaf7] px-4 py-8 text-sm text-[#72655e]">
-                        Loading vocabulary picks...
-                      </div>
-                    ) : reviewCharacters.length ? (
-                      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-                        {reviewCharacters.map((entry) => (
-                          <div
-                            key={entry.hanzi}
-                            className="rounded-[18px] border border-[#e8ddd5] bg-[#fffaf6] px-4 py-4"
-                          >
-                            <div className="flex items-start justify-between gap-3">
-                              <div>
-                                <p className="font-reading text-[2rem] leading-none text-[#2b1d19]">
+                      ) : currentReview?.error ? (
+                        <p role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
+                          {currentReview.error}
+                        </p>
+                      ) : currentReview?.characters.length ? (
+                        <ul className="grid grid-cols-2 gap-2 lg:gap-3">
+                          {currentReview.characters.map((entry) => (
+                            <li key={entry.hanzi} className="min-w-0 rounded-xl bg-surface-sunken p-3">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span lang="zh" className="font-reading text-2xl font-semibold">
                                   {entry.hanzi}
-                                </p>
-                                <p className="mt-2 text-sm font-medium text-[#d65a4a]">
-                                  {entry.pinyin ?? "No pinyin"}
-                                </p>
+                                </span>
+                                <HskBadge level={entry.hskLevel} />
                               </div>
-                              <span className="rounded-full border border-[#e0efe8] bg-[#f3fbf7] px-2.5 py-1 text-xs font-medium text-[#2f7a65]">
-                                HSK {entry.hskLevel}
-                              </span>
-                            </div>
-                            <p className="mt-3 text-sm leading-6 text-[#5f534d]">
-                              {entry.definition ?? "No definition available."}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="rounded-2xl border border-dashed border-[#e4d8cf] bg-[#fcfaf7] px-4 py-8 text-sm text-[#72655e]">
-                        No overdue characters are available yet for this HSK range.
-                      </div>
-                    )}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
+                              <p className="mt-1 wrap-break-word text-sm font-medium text-primary">
+                                {entry.pinyin ?? "No pinyin"}
+                              </p>
+                              <p className="wrap-break-word text-sm text-muted-foreground">
+                                {entry.definition ?? "No definition available."}
+                              </p>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p role="status" className="text-sm text-muted-foreground">
+                          No overdue characters are available for this HSK range yet.
+                        </p>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              )}
+            </div>
 
-            {error ? (
-              <div className="rounded-[20px] border border-[#f2c2bc] bg-[#fff2f0] px-4 py-3 text-sm text-[#a03d34]">
-                {error}
-              </div>
-            ) : null}
-
-            {success ? (
-              <div className="rounded-[20px] border border-[#d6efe7] bg-[#f4fcf8] px-4 py-3 text-sm text-[#2f7a65]">
-                {success}
-              </div>
-            ) : null}
-
-            <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:flex-wrap">
-              <Button
-                type="button"
-                size="lg"
-                className="h-12 rounded-2xl bg-[#ea4e47] px-6 text-white hover:bg-[#dd433d] sm:h-13 sm:px-7"
-                onClick={submitGeneration}
-                disabled={isPending}
-              >
-                {isPending ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : creationMode === "series" ? (
-                  <Layers3 className="size-4" />
-                ) : (
-                  <Sparkles className="size-4" />
-                )}
-                {creationMode === "series" ? "Generate series" : "Generate story"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="lg"
-                className="h-12 rounded-2xl border-[#e4d8cf] bg-white px-5 text-[#473b35] hover:bg-[#faf4ef] sm:h-13 sm:px-6"
-                onClick={() => {
-                  setTopic("");
-                  setUseCustomTopic(false);
-                  setUseVocabularyTargets(false);
-                  setReviewCharacters([]);
-                  setReviewCharactersError(null);
-                  setReviewCharactersNonce(0);
-                  setError(null);
-                  setSuccess(null);
-                }}
-              >
-                Clear
-              </Button>
+            <div className="p-4 sm:p-6">
+              <RadioOptions
+                label="Visibility"
+                name="story-visibility"
+                options={visibilityOptions}
+                value={visibility}
+                onChange={setVisibility}
+                description={
+                  visibility === "private_user"
+                    ? "Only you can read it in My stories."
+                    : "Other readers can find it in the community library."
+                }
+              />
             </div>
           </div>
-        </section>
 
-      <section className="rounded-[24px] border border-white/70 bg-white/90 p-5 shadow-[0_24px_80px_-56px_rgba(92,46,24,0.32)] sm:rounded-[32px] sm:p-7">
-        <div className="space-y-1">
-          <h2 className="text-[1rem] font-semibold tracking-tight text-[#241815] sm:text-2xl">
-            Recent generated stories
-          </h2>
-          <p className="text-sm leading-6 text-[#6f625c]">
-            Everything generated here is saved on the server for your account.
-          </p>
-        </div>
+          <aside
+            aria-labelledby="generation-summary"
+            className="min-w-0 space-y-4 rounded-2xl border border-border bg-card p-4 shadow-card sm:p-6 lg:sticky lg:top-20"
+          >
+            <h2 id="generation-summary" className="text-xl font-semibold tracking-tight">
+              {isSeries ? "Your series" : "Your story"}
+            </h2>
+            <dl className="space-y-2.5 text-sm">
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Level</dt>
+                <dd><HskBadge level={hskLevel} /></dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Style</dt>
+                <dd className="font-medium">{lessonType?.label}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Format</dt>
+                <dd className="text-right font-medium">
+                  <span className="capitalize">{length}</span> {isSeries ? "· 3 episodes" : "· 1 story"}
+                </dd>
+              </div>
+            </dl>
+            <div className="space-y-2 border-t border-border pt-4">
+              <Button type="submit" size="lg" disabled={isPending} className="h-11 w-full hover:opacity-90">
+                {isPending ? (
+                  <Loader2 className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles aria-hidden="true" />
+                )}
+                {isPending ? "Generating…" : isSeries ? "Generate series" : "Generate story"}
+              </Button>
+              {isPending ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {isSeries ? "Writing three connected episodes. This may take a moment." : "Writing your story. This may take a moment."}
+                </p>
+              ) : null}
+              {error ? (
+                <p role="alert" className="wrap-break-word rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
+                  {error}
+                </p>
+              ) : null}
+              {success ? (
+                <p role="status" className="wrap-break-word rounded-xl bg-success/10 p-3 text-sm text-success">
+                  {success}
+                </p>
+              ) : null}
+              {!isPending ? (
+                <Button type="button" variant="ghost" className="w-full text-muted-foreground" onClick={clearTopic}>
+                  Clear topic and review picks
+                </Button>
+              ) : null}
+            </div>
+          </aside>
+        </fieldset>
+      </form>
 
-        <div className="mt-5 grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3">
-          {recentStories.length ? (
-            recentStories.map((story) => (
+      <section>
+        <SectionHeader title="Recent generated stories" />
+        {recentStories.length ? (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {recentStories.map((story) => (
               <Link
                 key={story.id}
                 href={`/stories/${story.slug}`}
                 prefetch={false}
-                className="block rounded-[20px] border border-[#eadcd2] bg-[#fcf8f4] px-4 py-4 transition-colors hover:bg-white sm:rounded-[24px] sm:px-5 sm:py-5"
+                className="min-w-0 space-y-2 rounded-2xl border border-border bg-card p-4 shadow-card transition-shadow hover:shadow-card-hover"
               >
-                <p className="text-sm font-semibold text-[#241815]">
-                  {story.titleTranslation}
-                </p>
-                <p className="mt-2 font-reading text-[1.5rem] text-[#3a2c27] sm:text-3xl">
+                <div className="flex flex-wrap items-center gap-2">
+                  <HskBadge level={story.hskLevel} />
+                  <span className="text-xs text-muted-foreground">
+                    {story.visibility === "public_user" ? "Public" : "Private"}
+                  </span>
+                </div>
+                <h3 lang="zh" className="wrap-break-word font-reading text-lg font-semibold">
                   {story.title}
-                </p>
-                <p className="mt-3 text-xs text-[#7b6f69]">
-                  {getHskLabel(story.hskLevel)} •{" "}
-                  {story.visibility === "public_user" ? "Public" : "Private"}
-                </p>
+                </h3>
+                <p className="wrap-break-word text-sm text-ink-soft">{story.titleTranslation}</p>
               </Link>
-            ))
-          ) : (
-            <div className="rounded-[20px] border border-dashed border-[#e0d3ca] bg-[#fcf8f4] px-4 py-8 text-sm text-[#72655e] sm:rounded-[24px] sm:px-5 sm:py-10">
-              No generated stories yet.
-            </div>
-          )}
-        </div>
+            ))}
+          </div>
+        ) : (
+          <EmptyState icon={<BookOpenText />} title="No generated stories yet" />
+        )}
+        {recentStories.length ? (
+          <Link
+            href="/my-library"
+            prefetch={false}
+            className={buttonVariants({ variant: "ghost", className: "mt-3" })}
+          >
+            View all stories <ArrowRight aria-hidden="true" />
+          </Link>
+        ) : null}
       </section>
     </div>
   );
 }
 
-function SelectPills<T extends string>({
+function RadioOptions<T extends string>({
   label,
+  name,
+  options,
   value,
   onChange,
-  options,
+  cards,
+  description,
 }: {
   label: string;
+  name: string;
+  options: ReadonlyArray<{ value: T; label: string; description?: string; icon?: LucideIcon }>;
   value: T;
   onChange: (value: T) => void;
-  options: ReadonlyArray<{ value: T; label: string }>;
+  cards?: boolean;
+  description?: string;
 }) {
+  const descriptionId = `${name}-description`;
+
   return (
-    <div className="space-y-3">
-      <p className="text-sm font-medium text-[#4f433d]">{label}</p>
-      <div className="flex flex-wrap gap-2">
-        {options.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            onClick={() => onChange(option.value)}
-            className={cn(
-              "rounded-full border px-4 py-2 text-sm transition-colors",
-              value === option.value
-                ? "border-[#f0cfc1] bg-[#fff0ea] text-[#b25045]"
-                : "border-[#e5d8cf] bg-white text-[#5f534d] hover:bg-[#faf4ef]",
-            )}
-          >
-            {option.label}
-          </button>
-        ))}
+    <fieldset className="min-w-0" aria-describedby={description ? descriptionId : undefined}>
+      <legend className="mb-2 text-sm font-semibold">{label}</legend>
+      <div className={cards ? "grid gap-2 sm:grid-cols-2" : "flex flex-wrap gap-2"}>
+        {options.map((option) => {
+          const Icon = option.icon;
+
+          return (
+            <label key={option.value} className="relative block min-w-0">
+              <input
+                className="peer sr-only"
+                type="radio"
+                name={name}
+                value={option.value}
+                checked={value === option.value}
+                onChange={() => onChange(option.value)}
+              />
+              <span
+                className={cn(
+                  "flex min-h-9 cursor-pointer items-center gap-3 border border-border bg-surface px-3 text-sm font-medium text-ink-soft transition-colors hover:bg-muted peer-checked:border-primary/35 peer-checked:bg-accent peer-checked:text-accent-foreground peer-focus-visible:border-ring peer-focus-visible:ring-4 peer-focus-visible:ring-ring/20 peer-disabled:cursor-default peer-disabled:opacity-60",
+                  cards ? "rounded-xl p-3" : "rounded-full py-1",
+                )}
+              >
+                {Icon ? <Icon className="size-5 shrink-0" aria-hidden="true" /> : null}
+                <span>
+                  <span className="block">{option.label}</span>
+                  {cards && option.description ? (
+                    <span className="block text-sm font-normal opacity-85">{option.description}</span>
+                  ) : null}
+                </span>
+              </span>
+            </label>
+          );
+        })}
       </div>
-    </div>
+      {description ? <p id={descriptionId} className="mt-2 text-sm text-muted-foreground">{description}</p> : null}
+    </fieldset>
   );
 }
