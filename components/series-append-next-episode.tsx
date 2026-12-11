@@ -4,8 +4,7 @@ import { Loader2, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { buttonVariants } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 
 export function SeriesAppendNextEpisode({ seriesSlug }: { seriesSlug: string }) {
   const router = useRouter();
@@ -36,41 +35,40 @@ export function SeriesAppendNextEpisode({ seriesSlug }: { seriesSlug: string }) 
   }
 
   return (
-    <div className="border-t border-[#f0e8e2] bg-[linear-gradient(180deg,rgba(255,252,249,0.9)_0%,rgba(255,255,255,0.96)_100%)] px-5 py-5 sm:px-7 sm:py-6">
+    <div className="mt-4 rounded-2xl border border-border bg-surface-sunken p-4 sm:p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-1">
-          <p className="text-[0.68rem] font-semibold uppercase tracking-[0.2em] text-[#b07f72]">
+          <h3 className="font-semibold tracking-tight">
             Continue the series
-          </p>
-          <p className="text-sm leading-6 text-[#6d615b]">
-            Generate a new episode that follows the same story, using all existing episodes as
-            context.
+          </h3>
+          <p className="text-sm text-muted-foreground">
+            Generate a new episode using the earlier episodes as context.
           </p>
         </div>
-        <button
+        <Button
           type="button"
+          size="lg"
+          variant="outline"
           disabled={loading}
+          aria-busy={loading}
           onClick={() => void onGenerate()}
-          className={cn(
-            buttonVariants(),
-            "shrink-0 rounded-full bg-[#ea4e47] px-5 text-white hover:bg-[#d63f38] disabled:opacity-60",
-          )}
+          className="self-start sm:self-auto"
         >
           {loading ? (
             <>
-              <Loader2 className="mr-2 size-4 animate-spin" />
+              <Loader2 aria-hidden="true" className="size-4 animate-spin" />
               Generating…
             </>
           ) : (
             <>
-              <Sparkles className="mr-2 size-4" />
+              <Sparkles aria-hidden="true" className="size-4 text-primary" />
               Generate next episode
             </>
           )}
-        </button>
+        </Button>
       </div>
       {error ? (
-        <p className="mt-3 text-sm text-[#b25045]" role="alert">
+        <p className="mt-3 text-sm text-destructive" role="alert">
           {error}
         </p>
       ) : null}

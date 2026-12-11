@@ -1,168 +1,109 @@
-import { unstable_noStore as noStore } from "next/cache";
-import { Search } from "lucide-react";
+import { SearchX } from "lucide-react";
+import Link from "next/link";
 
 import { AppHeader } from "@/components/app-header";
+import { EmptyState, PageContainer, PageHeader } from "@/components/page";
+import { VocabularyFilters } from "@/components/vocabulary/vocabulary-filters";
+import { VocabularyGroup } from "@/components/vocabulary/vocabulary-group";
 import { getServerSession } from "@/lib/session";
 import { getVocabularyReadStatsForUser } from "@/lib/story-service";
 import { getVocabularyLevelGroups, mergeVocabularyReadStats } from "@/lib/vocabulary";
 
 type VocabularyPageProps = {
   searchParams?: Promise<{
-    level?: string;
-    q?: string;
+    level?: string | string[];
+    q?: string | string[];
   }>;
 };
 
-const validLevels = new Set(["all", "hsk1", "hsk2", "hsk3", "hsk4", "hsk5", "hsk6"]);
-
 export default async function VocabularyPage({ searchParams }: VocabularyPageProps) {
-  noStore();
-  const resolvedSearchParams = searchParams ? await searchParams : undefined;
-  const selectedLevel = validLevels.has(resolvedSearchParams?.level ?? "")
-    ? (resolvedSearchParams?.level as string)
-    : "all";
-  const query = String(resolvedSearchParams?.q ?? "").trim();
-  const normalizedQuery = query.toLowerCase();
-  const session = await getServerSession();
+  const [params, session] = await Promise.all([searchParams, getServerSession()]);
   const baseLevels = getVocabularyLevelGroups();
-  const readStats = session
-    ? await getVocabularyReadStatsForUser(session.user.id)
-    : new Map();
-  const levels = mergeVocabularyReadStats(baseLevels, readStats);
-  const levelScopedLevels =
-    selectedLevel === "all"
-      ? levels
-      : levels.filter((level) => level.key === selectedLevel);
-  const visibleLevels = levelScopedLevels
+  const selectedLevel = baseLevels.find((level) => level.key === params?.level)?.key ?? "all";
+  const query = (Array.isArray(params?.q) ? params.q[0] : params?.q)?.trim() ?? "";
+  const normalizedQuery = query.toLowerCase();
+  const levels = session
+    ? mergeVocabularyReadStats(baseLevels, await getVocabularyReadStatsForUser(session.user.id))
+    : baseLevels;
+
+  const allCharacters = new Set<string>();
+  const readCharacters = new Set<string>();
+  for (const level of levels) {
+    for (const entry of level.characters) {
+      allCharacters.add(entry.hanzi);
+      if (entry.readCount > 0) readCharacters.add(entry.hanzi);
+    }
+  }
+
+  const visibleLevels = levels
+    .filter((level) => selectedLevel === "all" || level.key === selectedLevel)
     .map((level) => ({
       ...level,
       characters: normalizedQuery
-        ? level.characters.filter((entry) => {
-            const haystacks = [
-              entry.hanzi,
-              entry.pinyin ?? "",
-              entry.definition ?? "",
-            ];
-
-            return haystacks.some((value) =>
-              value.toLowerCase().includes(normalizedQuery),
-            );
-          })
+        ? level.characters.filter(({ hanzi, pinyin, definition }) =>
+            [hanzi, pinyin, definition].some((value) => value?.toLowerCase().includes(normalizedQuery)),
+          )
         : level.characters,
     }))
     .filter((level) => level.characters.length > 0);
-  const filters = [
-    { key: "all", title: "All" },
-    ...levels.map((level) => ({ key: level.key, title: level.title })),
-  ];
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top,_#fff8f4,_#f7f1e9_52%,_#f2ece4_100%)]">
+    <main className="flex-1">
       <AppHeader active="vocabulary" />
+      <PageContainer>
+        <PageHeader
+          title="Vocabulary"
+          description="Browse HSK characters by level or look up a reading or meaning."
+          actions={
+            <p className="rounded-full bg-muted px-4 py-2 text-sm tabular-nums text-ink-soft">
+              {session ? (
+                <>
+                  <span className="font-semibold text-foreground">{readCharacters.size.toLocaleString()}</span>
+                  {" of "}{allCharacters.size.toLocaleString()} characters read
+                </>
+              ) : (
+                <>{allCharacters.size.toLocaleString()} characters across {levels.length} levels</>
+              )}
+            </p>
+          }
+        />
 
-      <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-6 px-4 py-5 sm:gap-8 sm:px-6 sm:py-8 xl:px-10">
-        <form
-          action="/vocabulary"
-          className="rounded-[24px] border border-white/70 bg-white/90 p-3 shadow-[0_24px_70px_-52px_rgba(92,46,24,0.34)] sm:rounded-[32px] sm:p-4"
-        >
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-[#9e8f86]" />
-            <input
-              type="search"
-              name="q"
-              defaultValue={query}
-              placeholder="Search Hanzi, pinyin, or translation..."
-              className="h-12 w-full rounded-full border border-[#e6d8ce] bg-[#fcfaf7] pl-11 pr-4 text-sm text-[#241815] outline-none transition-colors placeholder:text-[#9b8f88] focus:border-[#d9b7aa]"
+        <VocabularyFilters
+          options={[
+            { value: "all", label: "All levels" },
+            ...levels.map((level) => ({ value: level.key, label: level.title })),
+          ]}
+          selectedLevel={selectedLevel}
+          query={query}
+        />
+
+        <div className="flex flex-col gap-12 pb-8">
+          {visibleLevels.map((level) => (
+            <VocabularyGroup
+              key={JSON.stringify([level.key, selectedLevel, query])}
+              level={level}
+              signedIn={Boolean(session)}
+              initialCount={selectedLevel === "all" ? 12 : 24}
             />
-            {selectedLevel !== "all" ? (
-              <input type="hidden" name="level" value={selectedLevel} />
-            ) : null}
-          </div>
-        </form>
-
-        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:gap-3 sm:overflow-visible sm:px-0 sm:pb-0">
-          {filters.map((level) => (
-            <a
-              key={level.key}
-              href={
-                level.key === "all"
-                  ? query
-                    ? `/vocabulary?q=${encodeURIComponent(query)}`
-                    : "/vocabulary"
-                  : query
-                    ? `/vocabulary?level=${level.key}&q=${encodeURIComponent(query)}`
-                    : `/vocabulary?level=${level.key}`
-              }
-              className={[
-                "shrink-0 rounded-full border px-4 py-2 text-sm transition-colors",
-                selectedLevel === level.key
-                  ? "border-[#ea4e47] bg-[#ea4e47] text-white shadow-[0_14px_28px_-18px_rgba(234,78,71,0.8)]"
-                  : "border-[#ead9cf] bg-white text-[#554842] hover:bg-[#faf4ef]",
-              ].join(" ")}
-            >
-              {level.title}
-            </a>
           ))}
+          {visibleLevels.length === 0 ? (
+            <EmptyState
+              icon={<SearchX aria-hidden="true" />}
+              title="No matching characters"
+              description="Try a different search or HSK level."
+              action={
+                <Link
+                  href="/vocabulary"
+                  prefetch={false}
+                  className="inline-flex h-9 items-center rounded-full border border-border bg-surface px-4 text-sm font-medium hover:bg-muted"
+                >
+                  Clear filters
+                </Link>
+              }
+            />
+          ) : null}
         </div>
-
-        <div className="space-y-8">
-          {visibleLevels.length ? (
-            visibleLevels.map((level) => (
-              <section
-                key={level.key}
-                id={level.key}
-                className="space-y-4 rounded-[24px] border border-white/70 bg-white/90 p-4 shadow-[0_24px_70px_-52px_rgba(92,46,24,0.34)] sm:rounded-[32px] sm:p-6"
-              >
-                <div className="flex items-center justify-between gap-4">
-                  <h1 className="text-lg font-semibold tracking-tight text-[#241815] sm:text-3xl">
-                    {level.title}
-                  </h1>
-                  <span className="rounded-full border border-[#eadcd2] bg-[#fcf8f4] px-3 py-1 text-sm text-[#6c5f58]">
-                    {level.characters.length} characters
-                  </span>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-                  {level.characters.map((entry) => (
-                    <article
-                      key={`${level.key}-${entry.hanzi}`}
-                      className="rounded-[20px] border border-[#ebddd2] bg-[#fffdfa] px-4 py-4 shadow-[0_12px_36px_-34px_rgba(80,45,24,0.3)] sm:rounded-[24px] sm:px-5"
-                    >
-                      <p className="font-reading text-[1.6rem] leading-none text-[#241815] sm:text-4xl">
-                        {entry.hanzi}
-                      </p>
-                      <p className="mt-2 text-sm text-[#ef625a] sm:mt-3 sm:text-base">
-                        {entry.pinyin ?? "No pinyin"}
-                      </p>
-                      <p className="mt-3 text-sm leading-6 text-[#645852]">
-                        {entry.definition ?? "No definition available."}
-                      </p>
-                      <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-[#7b6f68]">
-                        <span className="rounded-full border border-[#eadcd2] bg-[#fcf8f4] px-2.5 py-1">
-                          {entry.readCount} reads
-                        </span>
-                        <span className="rounded-full border border-[#eadcd2] bg-[#fcf8f4] px-2.5 py-1">
-                          {entry.lastReadAt
-                            ? `Last read ${new Date(entry.lastReadAt).toLocaleDateString("en-US", {
-                                month: "short",
-                                day: "numeric",
-                                year: "numeric",
-                              })}`
-                            : "Not read yet"}
-                        </span>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              </section>
-            ))
-          ) : (
-            <section className="rounded-[24px] border border-white/70 bg-white/90 p-6 text-sm text-[#6d615b] shadow-[0_24px_70px_-52px_rgba(92,46,24,0.34)] sm:rounded-[32px] sm:p-8">
-              No vocabulary matched that search.
-            </section>
-          )}
-        </div>
-      </div>
+      </PageContainer>
     </main>
   );
 }
