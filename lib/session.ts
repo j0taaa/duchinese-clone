@@ -1,42 +1,10 @@
-import { cookies } from "next/headers";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 
-export function getSessionToken(cookieValue: string | undefined) {
-  if (!cookieValue) {
-    return null;
-  }
-
-  const [token] = cookieValue.split(".");
-  return token || null;
-}
-
-function parseCookieHeader(cookieHeader: string | null) {
-  if (!cookieHeader) {
-    return new Map<string, string>();
-  }
-
-  return new Map(
-    cookieHeader
-      .split(";")
-      .map((entry) => entry.trim())
-      .filter(Boolean)
-      .map((entry) => {
-        const index = entry.indexOf("=");
-        if (index === -1) {
-          return [entry, ""];
-        }
-        return [entry.slice(0, index), entry.slice(index + 1)];
-      }),
-  );
-}
-
-export async function getSessionByToken(token: string | null) {
-  if (!token) {
-    return null;
-  }
-
+async function getSessionByToken(token: string) {
   const session = await prisma.session.findUnique({
     where: {
       token,
@@ -53,13 +21,18 @@ export async function getSessionByToken(token: string | null) {
   return session;
 }
 
-export async function getServerSession() {
-  const cookieStore = await cookies();
-  const signedToken =
-    cookieStore.get("better-auth.session_token")?.value ??
-    cookieStore.get("__Secure-better-auth.session_token")?.value;
+async function getCookieSession(requestHeaders: Headers) {
+  // Check the database so a revoked session is rejected even if its cookie cache is still valid.
+  const result = await auth.api.getSession({
+    headers: requestHeaders,
+    query: { disableCookieCache: true, disableRefresh: true },
+  });
 
-  return getSessionByToken(getSessionToken(signedToken));
+  return result ? { ...result.session, user: result.user } : null;
+}
+
+export async function getServerSession() {
+  return getCookieSession(await headers());
 }
 
 export async function getRequestSession(request: Request) {
@@ -70,16 +43,9 @@ export async function getRequestSession(request: Request) {
   const explicitToken =
     request.headers.get("x-mobile-session-token")?.trim() || null;
 
-  if (bearerToken || explicitToken) {
-    return getSessionByToken(bearerToken || explicitToken);
-  }
+  const token = bearerToken || explicitToken;
 
-  const cookieMap = parseCookieHeader(request.headers.get("cookie"));
-  const signedToken =
-    cookieMap.get("better-auth.session_token") ??
-    cookieMap.get("__Secure-better-auth.session_token");
-
-  return getSessionByToken(getSessionToken(signedToken));
+  return token ? getSessionByToken(token) : getCookieSession(request.headers);
 }
 
 export async function requireServerSession() {
