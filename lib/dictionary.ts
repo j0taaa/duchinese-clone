@@ -17,10 +17,37 @@ export type ReaderStory = AppStory & {
   tokenizedSections: TokenizedStorySection[];
 };
 
+class LruCache<T> {
+  private readonly entries = new Map<string, T>();
+
+  constructor(private readonly capacity: number) {}
+
+  get(key: string): T | undefined {
+    const value = this.entries.get(key);
+    if (value !== undefined) {
+      this.entries.delete(key);
+      this.entries.set(key, value);
+    }
+    return value;
+  }
+
+  set(key: string, value: T) {
+    this.entries.delete(key);
+    this.entries.set(key, value);
+    if (this.entries.size > this.capacity) {
+      const oldest = this.entries.keys().next();
+      if (!oldest.done) this.entries.delete(oldest.value);
+    }
+  }
+}
+
+export const MAX_DICTIONARY_WORD_LENGTH = 64;
+export const MAX_DICTIONARY_PINYIN_LENGTH = 256;
+
 let started = false;
-const wordLookupCache = new Map<string, DictionaryToken>();
-const tokenizedSectionCache = new Map<string, DictionaryToken[]>();
-const readerStoryCache = new Map<string, ReaderStory>();
+const wordLookupCache = new LruCache<DictionaryToken>(4096);
+const tokenizedSectionCache = new LruCache<DictionaryToken[]>(512);
+const readerStoryCache = new LruCache<ReaderStory>(128);
 
 function ensureDictionary() {
   if (!started) {
@@ -231,7 +258,7 @@ export function lookupWordWithPinyin(
   word: string,
   expectedPinyin: string | null,
 ): DictionaryToken {
-  const cacheKey = `${word}::${expectedPinyin ?? ""}`;
+  const cacheKey = JSON.stringify([word, expectedPinyin || null]);
   const cachedResult = wordLookupCache.get(cacheKey);
 
   if (cachedResult) {
@@ -280,7 +307,7 @@ export function tokenizeChineseText(text: string) {
 }
 
 export function tokenizeChineseTextWithPinyin(text: string, pinyinText: string) {
-  const cacheKey = `${text}::${pinyinText}`;
+  const cacheKey = JSON.stringify([text, pinyinText]);
   const cachedTokens = tokenizedSectionCache.get(cacheKey);
 
   if (cachedTokens) {
