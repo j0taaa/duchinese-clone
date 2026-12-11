@@ -128,9 +128,10 @@ export const mobileApi = {
       body: { storyId },
     });
   },
-  trackView(storyId: string) {
+  trackView(token: string | null, storyId: string) {
     return apiRequest<{ ok: true }>("/api/mobile/views/story", {
       method: "POST",
+      token,
       body: { storyId },
     });
   },

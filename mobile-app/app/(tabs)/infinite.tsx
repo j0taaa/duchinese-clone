@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -54,12 +54,15 @@ export default function InfiniteScreen() {
     void loadNextStory(hskLevel);
   }, [hskLevel, sessionToken]);
 
+  const recordedStoryId = useRef<string | null>(null);
+  const storyId = story?.id ?? null;
+
   useEffect(() => {
-    if (story) {
-      void markRead(story.id);
-      void recordView(story.id);
-    }
-  }, [markRead, recordView, story]);
+    if (!storyId || recordedStoryId.current === storyId) return;
+    recordedStoryId.current = storyId;
+    void markRead(storyId);
+    void recordView(storyId);
+  }, [markRead, recordView, storyId]);
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>

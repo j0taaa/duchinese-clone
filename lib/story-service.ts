@@ -2,6 +2,8 @@ import type { GeneratedSeriesEpisode } from "@/lib/ai";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { LessonLength } from "@/lib/story-length-standards";
+import { STORY_ACTIVITY_WINDOW_MS } from "@/lib/story-activity";
+import { visibleStoriesWhere } from "@/lib/story-visibility";
 import { syncStoryHanziIndex } from "@/lib/story-hanzi-index";
 import { getStoryEmojiTitle } from "@/lib/story-labels";
 import { getSeriesBySlug, getSeriesForStory, hydrateSeries } from "@/lib/series";
@@ -23,7 +25,6 @@ import {
   type VocabularyCharacterEntry,
 } from "@/lib/vocabulary";
 
-const publicVisibilities = ["public_seeded", "public_user"] as const;
 const fallbackSeedTimestamp = new Date("2026-04-02T00:00:00.000Z");
 
 function mapSeedStory(story: SeedStory): AppStory {
@@ -209,11 +210,7 @@ function mapStory(record: {
 export async function listPublicStories() {
   try {
     const stories = await prisma.story.findMany({
-      where: {
-        visibility: {
-          in: [...publicVisibilities],
-        },
-      },
+      where: visibleStoriesWhere(),
       orderBy: [{ isSeeded: "desc" }, { createdAt: "desc" }],
       include: {
         author: {
@@ -258,12 +255,7 @@ export async function listSeededStories() {
 
 export async function listStoriesForUser(userId: string) {
   const stories = await prisma.story.findMany({
-    where: {
-      OR: [
-        { visibility: "public_seeded" },
-        { authorUserId: userId },
-      ],
-    },
+    where: visibleStoriesWhere(userId),
     orderBy: [{ isSeeded: "desc" }, { createdAt: "desc" }],
     include: {
       author: {
@@ -339,12 +331,7 @@ export async function getAccessibleStoryBySlug(slug: string, userId?: string | n
     const story = await prisma.story.findFirst({
       where: {
         slug,
-        OR: userId
-          ? [
-              { visibility: { in: [...publicVisibilities] } },
-              { authorUserId: userId },
-            ]
-          : [{ visibility: { in: [...publicVisibilities] } }],
+        ...visibleStoriesWhere(userId),
       },
       include: {
         author: {
@@ -373,66 +360,41 @@ export async function getStoryListForReader(userId?: string | null) {
   return stories;
 }
 
-export async function markStoryRead(userId: string, storyId: string) {
-  const now = new Date();
-  const story = await prisma.story.findUnique({
-    where: {
-      id: storyId,
-    },
-    select: {
-      hanziText: true,
-    },
-  });
-
-  if (!story) {
-    throw new Error("Story not found");
-  }
-
-  const vocabularyCounts = countTrackedVocabularyOccurrences(story.hanziText);
-
+export async function markStoryRead(userId: string, storyId: string): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
-    const read = await tx.storyRead.upsert({
-      where: {
-        userId_storyId: {
-          userId,
-          storyId,
-        },
-      },
-      update: {
-        readAt: now,
-      },
-      create: {
-        userId,
-        storyId,
-      },
+    const story = await tx.story.findFirst({
+      where: { id: storyId, ...visibleStoriesWhere(userId) },
+      select: { hanziText: true },
     });
 
-    for (const [hanzi, count] of vocabularyCounts.entries()) {
-      await tx.vocabularyRead.upsert({
-        where: {
-          userId_hanzi: {
-            userId,
-            hanzi,
-          },
-        },
-        update: {
-          readCount: {
-            increment: count,
-          },
-          lastReadAt: now,
-        },
-        create: {
-          userId,
-          hanzi,
-          readCount: count,
-          lastReadAt: now,
-        },
-      });
+    if (!story) return false;
+
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - STORY_ACTIVITY_WINDOW_MS);
+    // The unique user/story row serializes simultaneous opens, including the first one.
+    const admitted = await tx.$executeRaw`
+      INSERT INTO "story_read" (id, "userId", "storyId", "readAt")
+      VALUES (gen_random_uuid()::text, ${userId}, ${storyId}, ${now})
+      ON CONFLICT ("userId", "storyId") DO UPDATE SET "readAt" = EXCLUDED."readAt"
+      WHERE "story_read"."readAt" <= ${cutoff}
+    `;
+
+    if (admitted === 0) return true;
+
+    const vocabularyCounts = countTrackedVocabularyOccurrences(story.hanziText);
+    const entries = [...vocabularyCounts].sort(([left], [right]) => left.localeCompare(right, "zh-Hans-CN"));
+    if (entries.length > 0) {
+      await tx.$executeRaw`
+        INSERT INTO "vocabulary_read" (id, "userId", hanzi, "readCount", "lastReadAt")
+        VALUES ${Prisma.join(entries.map(([hanzi, count]) =>
+          Prisma.sql`(gen_random_uuid()::text, ${userId}, ${hanzi}, ${count}, ${now})`))}
+        ON CONFLICT ("userId", hanzi) DO UPDATE SET
+          "readCount" = "vocabulary_read"."readCount" + EXCLUDED."readCount",
+          "lastReadAt" = GREATEST("vocabulary_read"."lastReadAt", EXCLUDED."lastReadAt")
+      `;
     }
 
-    return read;
-  }, {
-    timeout: 20000,
+    return true;
   });
 }
 

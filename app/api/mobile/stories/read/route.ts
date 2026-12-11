@@ -1,12 +1,8 @@
-import { z } from "zod";
 
 import { mobileJson, mobileOptions } from "@/lib/mobile-api";
 import { getRequestSession } from "@/lib/session";
+import { storyIdBodySchema } from "@/lib/story-activity";
 import { markStoryRead } from "@/lib/story-service";
-
-const bodySchema = z.object({
-  storyId: z.string().min(1),
-});
 
 export function OPTIONS(request: Request) {
   return mobileOptions(request);
@@ -19,7 +15,7 @@ export async function POST(request: Request) {
     return mobileJson(request, { ok: true, skipped: true });
   }
 
-  const parsed = bodySchema.safeParse(await request.json().catch(() => ({})));
+  const parsed = storyIdBodySchema.safeParse(await request.json().catch(() => ({})));
 
   if (!parsed.success) {
     return mobileJson(
@@ -29,6 +25,8 @@ export async function POST(request: Request) {
     );
   }
 
-  await markStoryRead(session.user.id, parsed.data.storyId);
+  if (!await markStoryRead(session.user.id, parsed.data.storyId)) {
+    return mobileJson(request, { ok: false, error: "Story not found." }, { status: 404 });
+  }
   return mobileJson(request, { ok: true });
 }

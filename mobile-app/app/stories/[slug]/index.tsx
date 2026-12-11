@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 
@@ -51,12 +51,15 @@ export default function StoryReaderScreen() {
       .slice(0, 3);
   }, [allStories, story]);
 
+  const recordedStoryId = useRef<string | null>(null);
+  const storyId = story?.id ?? null;
+
   useEffect(() => {
-    if (story) {
-      markRead(story.id);
-      recordView(story.id);
-    }
-  }, [markRead, recordView, story]);
+    if (!storyId || recordedStoryId.current === storyId) return;
+    recordedStoryId.current = storyId;
+    void markRead(storyId);
+    void recordView(storyId);
+  }, [markRead, recordView, storyId]);
 
   if (!story) {
     return (

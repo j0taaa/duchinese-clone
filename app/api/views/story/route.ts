@@ -1,20 +1,20 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 
+import { getServerSession } from "@/lib/session";
+import { storyIdBodySchema } from "@/lib/story-activity";
 import { trackView } from "@/lib/view-buffer";
 
-const trackViewSchema = z.object({
-  storyId: z.string().min(1),
-});
-
 export async function POST(request: Request) {
-  const parsed = trackViewSchema.safeParse(await request.json());
+  const parsed = storyIdBodySchema.safeParse(await request.json().catch(() => null));
 
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
 
-  trackView(parsed.data.storyId);
+  const session = await getServerSession();
+  if (!await trackView(parsed.data.storyId, session?.user.id)) {
+    return NextResponse.json({ error: "Story not found." }, { status: 404 });
+  }
 
   return NextResponse.json({ ok: true });
 }

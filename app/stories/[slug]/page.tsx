@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 
 import { AppHeader } from "@/components/app-header";
+import { ReaderActivity } from "@/components/reader-activity";
 import { ReaderLayout } from "@/components/reader-layout";
 import { buildReaderStory } from "@/lib/dictionary";
 import { getSeriesForStory } from "@/lib/series";
@@ -9,9 +10,7 @@ import {
   getAccessibleStoryBySlug,
   getStoryListForReader,
   listReadStoryIdsForUser,
-  markStoryRead,
 } from "@/lib/story-service";
-import { trackView } from "@/lib/view-buffer";
 
 type StoryPageProps = {
   params: Promise<{
@@ -20,8 +19,8 @@ type StoryPageProps = {
 };
 
 export async function generateMetadata({ params }: StoryPageProps) {
-  const { slug } = await params;
-  const story = await getAccessibleStoryBySlug(slug);
+  const [{ slug }, session] = await Promise.all([params, getServerSession()]);
+  const story = await getAccessibleStoryBySlug(slug, session?.user.id);
 
   if (!story) {
     return {
@@ -48,19 +47,14 @@ export default async function StoryPage({ params }: StoryPageProps) {
   }
   const series = getSeriesForStory(slug, stories);
 
-  if (session) {
-    await markStoryRead(session.user.id, story.id);
-  }
-
   const readStoryIds = session
     ? await listReadStoryIdsForUser(session.user.id)
     : [];
 
-  trackView(story.id);
-
   return (
     <>
       <AppHeader active="library" mobileTabs={false} />
+      <ReaderActivity storyId={story.id} signedIn={Boolean(session)} />
       <ReaderLayout
         stories={stories}
         story={buildReaderStory(story)}
