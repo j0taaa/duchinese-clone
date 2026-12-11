@@ -1,78 +1,77 @@
-import type { ReactNode } from "react";
-
 import type { DictionaryToken } from "@/lib/dictionary";
 import { cn } from "@/lib/utils";
 
-export function renderTokenLine({
+export type ReaderWord = {
+  token: DictionaryToken;
+  position: string;
+};
+
+export type ReaderTokenHandlers = {
+  activeWord: ReaderWord | null;
+  selectedWord: ReaderWord | null;
+  onPreviewWord: (word: ReaderWord | null) => void;
+  onSelectWord: (word: ReaderWord) => void;
+};
+
+export function ReaderTokenLine({
   tokens,
+  sectionIndex,
+  tokenStart = 0,
   showPinyin,
   showCharacters,
-  selectedWord,
-  isTouchMode,
-  onHoverWord,
-  onLeaveWord,
-  onSelectWord,
+  handlers,
 }: {
   tokens: DictionaryToken[];
+  sectionIndex: number;
+  tokenStart?: number;
   showPinyin: boolean;
   showCharacters: boolean;
-  selectedWord: string;
-  isTouchMode: boolean;
-  onHoverWord: (token: DictionaryToken) => void;
-  onLeaveWord: () => void;
-  onSelectWord: (token: DictionaryToken) => void;
-}): ReactNode {
-  return tokens.map((token, index) => {
-    const isSelected = token.text === selectedWord && token.interactive;
-    const isPunctuation = !token.interactive && !token.pinyin;
+  handlers: ReaderTokenHandlers;
+}) {
+  if (!showPinyin && !showCharacters) return null;
 
-    if (isPunctuation) {
-      return (
-        <span
-          key={`${token.text}-${index}`}
-          className="inline-block align-bottom font-reading text-[1.75rem] leading-[1.8] text-[#2d2d2d] sm:text-[2.4rem]"
-        >
-          {showCharacters ? token.text : ""}
-        </span>
-      );
-    }
+  return (
+    <p lang="zh-Hans" className="font-reading text-2xl leading-loose sm:text-3xl">
+      {tokens.map((token, index) => {
+        const pinyin = showPinyin ? token.pinyin : null;
+        if (!showCharacters && !pinyin) return null;
 
-    return (
-      <span key={`${token.text}-${index}`} className="mb-3 mr-3 inline-flex align-top">
-        <button
-          type="button"
-          onMouseEnter={() => token.interactive && onHoverWord(token)}
-          onMouseLeave={() => token.interactive && onLeaveWord()}
-          onFocus={() => token.interactive && onHoverWord(token)}
-          onClick={() => {
-            if (!token.interactive) {
-              return;
-            }
-            onSelectWord(token);
-          }}
-          data-token-button="true"
-          data-reader-control="true"
-          className={cn(
-            "touch-manipulation select-none inline-flex flex-col items-start rounded-[10px] px-1 text-left transition-colors",
-            token.interactive && "hover:bg-[#f0f7ff]",
-            isSelected && !isTouchMode && "bg-[#e5f3ff]",
-            isSelected && isTouchMode && "bg-[#eef6ff]",
-          )}
-        >
-          <span className="min-h-6 text-[0.88rem] leading-6 text-[#696969] sm:min-h-7 sm:text-[1.12rem] sm:leading-7">
-            {showPinyin ? token.pinyin ?? "" : ""}
-          </span>
-          <span
+        const text = pinyin && showCharacters ? (
+          <ruby>
+            {token.text}
+            <rt lang="zh-Latn-pinyin" className="font-sans text-xs leading-tight text-muted-foreground sm:text-sm">{pinyin}</rt>
+          </ruby>
+        ) : showCharacters ? token.text : (
+          <span lang="zh-Latn-pinyin" className="font-sans text-base leading-normal sm:text-lg">{pinyin}</span>
+        );
+
+        const position = `${sectionIndex}:${tokenStart + index}`;
+
+        return token.interactive ? (
+          <button
+            key={index}
+            type="button"
+            data-token-button="true"
+            aria-pressed={handlers.selectedWord?.position === position}
+            onPointerEnter={(event) => {
+              if (event.pointerType === "mouse") handlers.onPreviewWord({ token, position });
+            }}
+            onPointerLeave={(event) => {
+              if (event.pointerType === "mouse") handlers.onPreviewWord(null);
+            }}
+            onClick={() => handlers.onSelectWord({ token, position })}
             className={cn(
-              "font-reading text-[1.75rem] leading-none text-[#2d2d2d] sm:text-[2.4rem]",
-              token.interactive && "border-b-2 border-[#f1a39e]",
-              isSelected && "border-[#8bd3cf]",
+              "inline-block min-h-9 min-w-9 max-w-full touch-manipulation rounded-md px-0.5 align-baseline wrap-anywhere transition-colors hover:bg-accent/70 focus-visible:bg-accent/70",
+              !showCharacters && "mx-0.5 px-1.5",
+              handlers.activeWord?.position === position && "bg-accent text-accent-foreground",
             )}
           >
-            {showCharacters ? token.text : ""}
-          </span>
-        </button>
-      </span>
-    );
-  });
+            {text}
+          </button>
+        ) : (
+          <span key={index} className="wrap-anywhere">{text}</span>
+        );
+      })}
+    </p>
+  );
 }

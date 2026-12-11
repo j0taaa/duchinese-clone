@@ -1,18 +1,13 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { createRoot } from "react-dom/client";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import type { MouseEvent } from "react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
 
-import type { DictionaryToken, ReaderStory } from "@/lib/dictionary";
-import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
-import { renderTokenLine } from "@/components/reader-token-line";
-import { getStoryHskLabel } from "@/lib/hsk";
-import { getHskLabel, hskLevelMeta } from "@/lib/stories";
-import { cn } from "@/lib/utils";
+import { HskBadge } from "@/components/hsk-badge";
+import { ReaderTokenLine, type ReaderTokenHandlers } from "@/components/reader-token-line";
+import type { ReaderStory } from "@/lib/dictionary";
 
 export type StoryChunk = {
   sectionIndex: number;
@@ -25,35 +20,6 @@ export type StoryHorizontalPage = {
   chunks: StoryChunk[];
   showMetadataRow: boolean;
 };
-
-type TokenHandlers = {
-  selectedWord: string;
-  isTouchMode: boolean;
-  onHoverWord: (token: DictionaryToken) => void;
-  onLeaveWord: () => void;
-  onSelectWord: (token: DictionaryToken) => void;
-};
-
-function noopHover() {}
-function noopLeave() {}
-function noopSelect() {}
-
-function SlideMetadataRow({ story }: { story: ReaderStory }) {
-  const hskMeta = hskLevelMeta[story.hskLevel];
-  const hskLabel = getStoryHskLabel(story);
-  return (
-    <div className="flex flex-wrap items-center gap-2 pb-3 sm:gap-3">
-      <span className={["size-3 rounded-full", hskMeta.dotClass].join(" ")} />
-      <span className="text-[0.82rem] text-[#6e625c] sm:text-sm">{getHskLabel(story.hskLevel)}</span>
-      <Badge
-        variant="outline"
-        className={`rounded-full border px-3 py-1 text-xs font-medium sm:px-4 sm:py-2 sm:text-sm ${hskMeta.chipClass}`}
-      >
-        {hskLabel}
-      </Badge>
-    </div>
-  );
-}
 
 function ChunkBlock({
   story,
@@ -68,26 +34,22 @@ function ChunkBlock({
   showPinyin: boolean;
   showEnglish: boolean;
   showCharacters: boolean;
-  handlers: TokenHandlers;
+  handlers: ReaderTokenHandlers;
 }) {
   const section = story.tokenizedSections[chunk.sectionIndex]!;
   const slice = section.tokens.slice(chunk.tokenStart, chunk.tokenEnd);
   return (
-    <div className="space-y-4">
-      <div className="leading-none">
-        {renderTokenLine({
-          tokens: slice,
-          showPinyin,
-          showCharacters,
-          selectedWord: handlers.selectedWord,
-          isTouchMode: handlers.isTouchMode,
-          onHoverWord: handlers.onHoverWord,
-          onLeaveWord: handlers.onLeaveWord,
-          onSelectWord: handlers.onSelectWord,
-        })}
-      </div>
+    <div className="space-y-2">
+      <ReaderTokenLine
+        tokens={slice}
+        sectionIndex={chunk.sectionIndex}
+        tokenStart={chunk.tokenStart}
+        showPinyin={showPinyin}
+        showCharacters={showCharacters}
+        handlers={handlers}
+      />
       {chunk.includeEnglish && showEnglish ? (
-        <p className="max-w-5xl text-[0.92rem] leading-7 text-[#5e514b] sm:text-[1rem] sm:leading-8">
+        <p className="wrap-anywhere text-base leading-relaxed text-muted-foreground">
           {section.english}
         </p>
       ) : null}
@@ -110,31 +72,22 @@ function PageBody({
   showPinyin: boolean;
   showEnglish: boolean;
   showCharacters: boolean;
-  handlers: TokenHandlers;
+  handlers: ReaderTokenHandlers;
 }) {
   return (
-    <div className="space-y-8 sm:space-y-10">
-      {showMetadataRow ? <SlideMetadataRow story={story} /> : null}
-      {chunks.map((chunk, index) => {
-        const prev = index > 0 ? chunks[index - 1]! : null;
-        const needsSep =
-          prev !== null &&
-          chunk.sectionIndex !== prev.sectionIndex &&
-          prev.tokenEnd >= story.tokenizedSections[prev.sectionIndex]!.tokens.length;
-        return (
-          <Fragment key={`${chunk.sectionIndex}-${chunk.tokenStart}-${chunk.tokenEnd}-${index}`}>
-            {needsSep ? <Separator className="bg-[#efe3d9]" /> : null}
-            <ChunkBlock
-              story={story}
-              chunk={chunk}
-              showPinyin={showPinyin}
-              showEnglish={showEnglish}
-              showCharacters={showCharacters}
-              handlers={handlers}
-            />
-          </Fragment>
-        );
-      })}
+    <div className="space-y-5">
+      {showMetadataRow ? <HskBadge level={story.hskLevel} /> : null}
+      {chunks.map((chunk) => (
+        <ChunkBlock
+          key={`${chunk.sectionIndex}-${chunk.tokenStart}`}
+          story={story}
+          chunk={chunk}
+          showPinyin={showPinyin}
+          showEnglish={showEnglish}
+          showCharacters={showCharacters}
+          handlers={handlers}
+        />
+      ))}
     </div>
   );
 }
@@ -153,7 +106,7 @@ function measureNodeHeight(width: number, node: ReactNode): number {
   const root = createRoot(host);
   try {
     flushSync(() => {
-      root.render(<div className="px-0">{node}</div>);
+      root.render(node);
     });
     return host.offsetHeight;
   } finally {
@@ -162,13 +115,24 @@ function measureNodeHeight(width: number, node: ReactNode): number {
   }
 }
 
-const measureHandlers: TokenHandlers = {
-  selectedWord: "",
-  isTouchMode: false,
-  onHoverWord: noopHover,
-  onLeaveWord: noopLeave,
-  onSelectWord: noopSelect,
+const measureHandlers: ReaderTokenHandlers = {
+  activeWord: null,
+  selectedWord: null,
+  onPreviewWord: () => {},
+  onSelectWord: () => {},
 };
+
+function fullStoryPage(story: ReaderStory): StoryHorizontalPage {
+  return {
+    chunks: story.tokenizedSections.map(({ tokens }, sectionIndex) => ({
+      sectionIndex,
+      tokenStart: 0,
+      tokenEnd: tokens.length,
+      includeEnglish: true,
+    })),
+    showMetadataRow: true,
+  };
+}
 
 function measurePageHeight(
   width: number,
@@ -224,32 +188,38 @@ function maxTokenEndThatFits(
   showEnglish: boolean,
   showCharacters: boolean,
 ): number {
-  const section = story.tokenizedSections[sectionIndex]!;
-  const len = section.tokens.length;
-  if (tokenStart >= len) {
-    return len;
-  }
+  const { tokens } = story.tokenizedSections[sectionIndex]!;
+  const length = tokens.length;
+  if (!showPinyin && !showCharacters) return length;
 
-  let lo = tokenStart + 1;
-  let hi = len;
-  let best = tokenStart;
-  while (lo <= hi) {
-    const mid = Math.floor((lo + hi) / 2);
+  // Keep punctuation and whitespace with the preceding word across page breaks.
+  const ends = [];
+  for (let end = tokenStart + 1; end < length; end += 1) {
+    if (!/^[\p{P}\s]+$/u.test(tokens[end]!.text)) ends.push(end);
+  }
+  ends.push(length);
+
+  let low = 0;
+  let high = ends.length - 1;
+  let best = ends[0]!;
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const tokenEnd = ends[middle]!;
     const chunk: StoryChunk = {
       sectionIndex,
       tokenStart,
-      tokenEnd: mid,
-      includeEnglish: mid === len,
+      tokenEnd,
+      includeEnglish: tokenEnd === length,
     };
-    const h = measureChunkOnlyHeight(width, story, chunk, showPinyin, showEnglish, showCharacters);
-    if (h <= maxHeight) {
-      best = mid;
-      lo = mid + 1;
+    const height = measureChunkOnlyHeight(width, story, chunk, showPinyin, showEnglish, showCharacters);
+    if (height <= maxHeight) {
+      best = tokenEnd;
+      low = middle + 1;
     } else {
-      hi = mid - 1;
+      high = middle - 1;
     }
   }
-  return Math.max(tokenStart + 1, best);
+  return best;
 }
 
 function buildHorizontalPages(
@@ -260,14 +230,8 @@ function buildHorizontalPages(
   showEnglish: boolean,
   showCharacters: boolean,
 ): StoryHorizontalPage[] {
-  if (width <= 8 || maxHeight <= 48) {
-    const chunks: StoryChunk[] = story.tokenizedSections.map((sec, sectionIndex) => ({
-      sectionIndex,
-      tokenStart: 0,
-      tokenEnd: sec.tokens.length,
-      includeEnglish: true,
-    }));
-    return [{ chunks, showMetadataRow: true }];
+  if (width <= 8 || maxHeight <= 48 || (!showPinyin && !showCharacters && !showEnglish)) {
+    return [fullStoryPage(story)];
   }
 
   const result: StoryHorizontalPage[] = [];
@@ -294,7 +258,7 @@ function buildHorizontalPages(
     let ts = 0;
 
     while (ts < section.tokens.length) {
-      const metaFlag = storyFirstPage && current.length === 0;
+      const metaFlag = storyFirstPage;
       const used = heightOf(current, metaFlag);
       const remaining = maxHeight - used;
 
@@ -349,17 +313,7 @@ function buildHorizontalPages(
   flush();
 
   if (result.length === 0) {
-    return [
-      {
-        chunks: story.tokenizedSections.map((sec, sectionIndex) => ({
-          sectionIndex,
-          tokenStart: 0,
-          tokenEnd: sec.tokens.length,
-          includeEnglish: true,
-        })),
-        showMetadataRow: true,
-      },
-    ];
+    return [fullStoryPage(story)];
   }
 
   return result;
@@ -371,117 +325,117 @@ export function SlideStoryHorizontalPages({
   showEnglish,
   showCharacters,
   handlers,
-  onClickCapture,
 }: {
   story: ReaderStory;
   showPinyin: boolean;
   showEnglish: boolean;
   showCharacters: boolean;
-  handlers: TokenHandlers;
-  onClickCapture?: (event: MouseEvent<HTMLDivElement>) => void;
+  handlers: ReaderTokenHandlers;
 }) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [pages, setPages] = useState<StoryHorizontalPage[]>(() => [
-    {
-      chunks: story.tokenizedSections.map((sec, sectionIndex) => ({
-        sectionIndex,
-        tokenStart: 0,
-        tokenEnd: sec.tokens.length,
-        includeEnglish: true,
-      })),
-      showMetadataRow: true,
-    },
-  ]);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [pages, setPages] = useState(() => [fullStoryPage(story)]);
+  const [activePage, setActivePage] = useState(0);
+  const pageIndex = Math.min(activePage, pages.length - 1);
 
   useEffect(() => {
-    const el = containerRef.current;
-    if (!el || typeof ResizeObserver === "undefined") {
-      return;
-    }
+    const viewport = viewportRef.current;
+    if (!viewport) return;
 
-    let cancelled = false;
     let timeoutId = 0;
-
+    let cancelled = false;
     const scheduleRecompute = () => {
+      if (cancelled) return;
+
       window.clearTimeout(timeoutId);
       timeoutId = window.setTimeout(() => {
-        if (cancelled) {
-          return;
-        }
-        const target = containerRef.current;
-        if (!target) {
-          return;
-        }
-        const { width, height } = target.getBoundingClientRect();
-        setPages(
-          buildHorizontalPages(story, width, height, showPinyin, showEnglish, showCharacters),
-        );
+        setPages(buildHorizontalPages(
+          story,
+          viewport.clientWidth,
+          viewport.clientHeight,
+          showPinyin,
+          showEnglish,
+          showCharacters,
+        ));
       }, 0);
     };
 
     scheduleRecompute();
-
-    const ro = new ResizeObserver(() => {
-      scheduleRecompute();
-    });
-    ro.observe(el);
+    const observer = new ResizeObserver(scheduleRecompute);
+    observer.observe(viewport);
+    void document.fonts.ready.then(scheduleRecompute);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timeoutId);
-      ro.disconnect();
+      observer.disconnect();
     };
   }, [showCharacters, showEnglish, showPinyin, story]);
 
+  function goToPage(index: number) {
+    const viewport = viewportRef.current;
+    if (viewport) {
+      viewport.scrollTo({ left: index * viewport.clientWidth });
+    }
+  }
+
   return (
-    <div ref={containerRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <div className="mx-auto flex min-h-0 w-full min-w-0 max-w-[44rem] flex-1 flex-col">
       <div
+        ref={viewportRef}
         data-slide-horizontal-pages="true"
-        onClickCapture={onClickCapture}
-        className={cn(
-          "min-h-0 flex-1 overflow-y-hidden overflow-x-auto overscroll-x-contain",
-          "flex flex-row snap-x snap-mandatory",
-          "[touch-action:pan-x]",
-        )}
-        style={{ WebkitOverflowScrolling: "touch" }}
+        role="region"
+        aria-label="Story pages"
+        className="scrollbar-none flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain"
+        onScroll={(event) => {
+          const viewport = event.currentTarget;
+          setActivePage(Math.round(viewport.scrollLeft / viewport.clientWidth));
+        }}
       >
-        {pages.map((page, pageIndex) => (
-          <div
-            key={`p-${pageIndex}-${page.chunks.map((c) => `${c.sectionIndex}-${c.tokenStart}`).join("|")}`}
-            className={cn(
-              "h-full min-h-0 w-full min-w-full shrink-0 snap-start snap-always",
-              "overflow-y-hidden px-0",
-            )}
+        {pages.map((page, index) => (
+          <section
+            key={index}
+            aria-label={`Page ${index + 1} of ${pages.length}`}
+            className="h-full w-full min-w-full shrink-0 snap-start snap-always overflow-y-auto"
           >
-            <div className="flex h-full max-h-full flex-col overflow-hidden">
-              <CardShell>
-                <PageBody
-                  story={story}
-                  chunks={page.chunks}
-                  showMetadataRow={page.showMetadataRow}
-                  showPinyin={showPinyin}
-                  showEnglish={showEnglish}
-                  showCharacters={showCharacters}
-                  handlers={handlers}
-                />
-              </CardShell>
-            </div>
-          </div>
+            <PageBody
+              story={story}
+              chunks={page.chunks}
+              showMetadataRow={page.showMetadataRow}
+              showPinyin={showPinyin}
+              showEnglish={showEnglish}
+              showCharacters={showCharacters}
+              handlers={handlers}
+            />
+          </section>
         ))}
       </div>
-      {pages.length > 1 ? (
-        <p className="shrink-0 py-1.5 text-center text-[0.65rem] font-medium tracking-wide text-[#9a8e87]">
-          Swipe sideways · {pages.length} pages
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-function CardShell({ children }: { children: ReactNode }) {
-  return (
-    <div className="rounded-none border-0 bg-transparent py-0 shadow-none ring-0">
-      <div className="px-0 py-0">{children}</div>
+      <div className="flex min-h-9 shrink-0 items-center justify-center gap-2">
+        {pages.length > 1 ? (
+          <>
+            <button
+              type="button"
+              aria-label="Previous page"
+              disabled={pageIndex === 0}
+              onClick={() => goToPage(pageIndex - 1)}
+              className="inline-flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+            >
+              <ChevronLeft aria-hidden="true" className="size-4" />
+            </button>
+            <span aria-live="polite" className="text-xs font-medium tabular-nums text-muted-foreground">
+              {pageIndex + 1} / {pages.length}
+            </span>
+            <button
+              type="button"
+              aria-label="Next page"
+              disabled={pageIndex === pages.length - 1}
+              onClick={() => goToPage(pageIndex + 1)}
+              className="inline-flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+            >
+              <ChevronRight aria-hidden="true" className="size-4" />
+            </button>
+          </>
+        ) : null}
+      </div>
     </div>
   );
 }

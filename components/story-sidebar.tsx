@@ -1,272 +1,143 @@
+import { ArrowUpRight, Check, LibraryBig } from "lucide-react";
 import Link from "next/link";
-import { CheckCircle2, Layers3, Menu, PlayCircle } from "lucide-react";
 
-import { type AppSeries } from "@/lib/series";
-import { type AppStory, getHskLabel, hskLevelMeta } from "@/lib/stories";
-
-import {
-  Sheet,
-  SheetContent,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet";
+import { HskBadge } from "@/components/hsk-badge";
+import { ReaderSheetClose } from "@/components/reader/sheet-close";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import type { AppSeries } from "@/lib/series";
+import type { AppStory } from "@/lib/stories";
+import { cn } from "@/lib/utils";
 
 type StorySidebarProps = {
-  stories: AppStory[];
-  activeSlug?: string;
-  hideDesktop?: boolean;
+  recommended: AppStory[];
+  series?: AppSeries | null;
+  activeSlug: string;
+  readStoryIds: string[];
 };
 
 export function StorySidebar({
-  stories,
-  activeSlug,
-  hideDesktop = false,
-}: StorySidebarProps) {
-  return (
-    <>
-      <div className="fixed right-4 top-4 z-30 xl:hidden md:top-24">
-        <Sheet>
-          <SheetTrigger className="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-[#eadcd2] bg-white px-4 text-sm font-medium text-[#2a2a2a] shadow-sm transition-colors hover:bg-[#f9f4ef]">
-            <Menu className="size-4" />
-            Stories
-          </SheetTrigger>
-          <SheetContent
-            side="left"
-            className="w-[88vw] max-w-sm border-r-[#e3d9d0] bg-[#faf5ef] p-0"
-          >
-            <SheetTitle className="sr-only">Stories</SheetTitle>
-            <SidebarContent
-              stories={stories}
-              activeSlug={activeSlug}
-            />
-          </SheetContent>
-        </Sheet>
-      </div>
-
+  variant,
+  ...lessons
+}: StorySidebarProps & { variant: "rail" | "sheet" }) {
+  if (variant === "rail") {
+    return (
       <aside
-        className={
-          hideDesktop
-            ? "hidden"
-            : "hidden"
-        }
+        aria-label="More lessons"
+        className="sticky top-24 hidden max-h-[calc(100dvh-8rem)] min-w-0 self-start overflow-y-auto overscroll-y-contain pr-2 xl:block"
       >
-        <div className="h-full overflow-hidden rounded-[30px] border border-white/70 bg-white/86 shadow-[0_18px_60px_-46px_rgba(80,45,24,0.3)] backdrop-blur">
-          <SidebarContent
-            stories={stories}
-            activeSlug={activeSlug}
-          />
-        </div>
+        <LessonLists {...lessons} />
       </aside>
-    </>
-  );
-}
+    );
+  }
 
-function SidebarContent({
-  stories,
-  activeSlug,
-}: StorySidebarProps) {
   return (
-    <div className="flex h-full flex-col">
-      <div className="border-b border-[#efe3d9] px-6 py-6">
-        <p className="text-[1.3rem] font-semibold tracking-tight text-[#1f1b18] sm:text-[1.55rem]">
+    <div className="xl:hidden">
+      <Sheet>
+        <SheetTrigger className="inline-flex min-h-9 items-center gap-2 rounded-full border border-border bg-surface px-3 text-sm font-medium text-ink-soft transition-colors hover:bg-muted">
+          <LibraryBig aria-hidden="true" className="size-4" />
           Lessons
-        </p>
-      </div>
-
-      <div className="flex-1 overflow-y-auto px-4 py-4">
-        <div className="space-y-3">
-          {stories.map((story) => (
-            <Link
-              key={story.id}
-              href={`/stories/${story.slug}`}
-              prefetch={false}
-              className={[
-                "block rounded-[22px] border px-4 py-4 transition-colors",
-                activeSlug === story.slug
-                  ? "border-[#efd8cf] bg-[#fff7f4]"
-                  : "border-transparent bg-transparent hover:bg-[#f7f1ea]",
-              ].join(" ")}
-            >
-              <div className="mb-3 flex items-center gap-2 text-sm text-[#666]">
-                <span
-                  className={[
-                    "size-3 rounded-full",
-                    hskLevelMeta[story.hskLevel].dotClass,
-                  ].join(" ")}
-                />
-                <span>{getHskLabel(story.hskLevel)}</span>
-              </div>
-              <p className="text-base font-medium leading-6 text-[#202020] sm:text-lg sm:leading-7">
-                {story.titleTranslation}
-              </p>
-              <p className="mt-2 text-sm leading-6 text-[#757575]">
-                {story.title}
-              </p>
-            </Link>
-          ))}
-        </div>
-      </div>
+        </SheetTrigger>
+        <SheetContent
+          side="bottom"
+          showCloseButton={false}
+          className="max-h-[80dvh] gap-0 rounded-t-2xl bg-surface"
+        >
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2 sm:px-6">
+            <SheetTitle className="text-xl font-semibold tracking-tight">Lessons</SheetTitle>
+            <ReaderSheetClose />
+          </div>
+          <div className="min-h-0 overflow-y-auto overscroll-y-contain px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
+            <LessonLists {...lessons} />
+          </div>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }
 
-export function SeriesEpisodesSidebar({
-  series,
-  activeSlug,
-  readStoryIds = [],
-}: {
-  series: AppSeries;
-  activeSlug: string;
-  readStoryIds?: string[];
-}) {
+function LessonLists({ recommended, series, activeSlug, readStoryIds }: StorySidebarProps) {
+  const read = new Set(readStoryIds);
+
   return (
-    <aside className="hidden w-[320px] shrink-0 xl:block">
-      <div className="sticky top-[92px] rounded-[30px] border border-white/70 bg-white/90 shadow-[0_18px_60px_-46px_rgba(80,45,24,0.3)] backdrop-blur">
-        <div className="border-b border-[#efe3d9] px-6 py-6">
-          <p className="inline-flex items-center gap-2 text-sm font-medium text-[#8b6759]">
-            <Layers3 className="size-4" />
-            Series episodes
-          </p>
-          <p className="mt-2 text-[1.2rem] font-semibold tracking-tight text-[#1f1b18] sm:text-[1.45rem]">
-            {series.titleTranslation}
-          </p>
-          <p className="mt-2 text-sm leading-6 text-[#6b615c]">
-            Read through the full sequence in order.
-          </p>
-        </div>
-
-        <div className="max-h-[calc(100vh-140px)] overflow-y-auto px-4 py-4">
-          <div className="space-y-3">
-            {series.stories.map((story, index) => {
-              const isActive = activeSlug === story.slug;
-              const isRead = readStoryIds.includes(story.id);
-
-              return (
-                <Link
-                  key={story.id}
-                  href={`/stories/${story.slug}`}
-                  prefetch={false}
-                  className={[
-                    "block rounded-[22px] border px-4 py-4 transition-colors",
-                    isActive
-                      ? "border-[#efd8cf] bg-[#fff7f4]"
-                      : "border-[#efe3d9] bg-[#fcf8f4] hover:bg-white",
-                  ].join(" ")}
-                >
-                  <div className="mb-3 flex items-center justify-between gap-3 text-sm">
-                    <span className="rounded-full border border-[#ead9cf] bg-white px-2.5 py-1 text-xs font-medium text-[#7d6b61]">
-                      Episode {index + 1}
-                    </span>
-                    {isActive ? (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[#f0d8cd] bg-[#fff1ea] px-2.5 py-1 text-xs text-[#ba5a4d]">
-                        <PlayCircle className="size-3.5" />
-                        Current
-                      </span>
-                    ) : isRead ? (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[#d6ead6] bg-[#f3fbf3] px-2.5 py-1 text-xs text-[#4f8454]">
-                        <CheckCircle2 className="size-3.5" />
-                        Read
-                      </span>
-                    ) : null}
-                  </div>
-
-                  <p className="text-base font-medium leading-6 text-[#202020] sm:text-lg sm:leading-7">
-                    {story.titleTranslation}
-                  </p>
-                  <p className="mt-2 text-sm leading-6 text-[#757575]">
-                    {story.title}
-                  </p>
-                </Link>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-    </aside>
-  );
-}
-
-export function RecommendedLessons({
-  stories,
-  activeSlug,
-  series,
-  readStoryIds = [],
-}: Pick<StorySidebarProps, "stories" | "activeSlug"> & {
-  series?: AppSeries | null;
-  readStoryIds?: string[];
-}) {
-  return (
-    <section className="space-y-4 rounded-[28px] border border-white/70 bg-white/90 p-5 shadow-[0_18px_60px_-42px_rgba(80,45,24,0.28)] sm:p-6">
-      <div className="space-y-1">
-        <h2 className="text-xl font-semibold tracking-tight text-[#241815] sm:text-2xl">
-          Recommended lessons
-        </h2>
-        <p className="text-sm leading-6 text-[#6c625d]">
-          Keep reading with another lesson from your library.
-        </p>
-      </div>
-
-      {series ? <SeriesCallout series={series} /> : null}
-
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {stories.map((story) => (
+    <div className="space-y-6">
+      {series ? (
+        <section>
+          <h2 className="px-2 text-sm font-semibold text-foreground">Series episodes</h2>
           <Link
-            key={story.id}
-            href={`/stories/${story.slug}`}
+            href={`/series/${series.slug}`}
             prefetch={false}
-            className={[
-              "block rounded-[22px] border px-4 py-4 transition-colors",
-              activeSlug === story.slug
-                ? "border-[#efd8cf] bg-[#fff7f4]"
-                : "border-[#efe3d9] bg-[#fcf8f4] hover:bg-white",
-            ].join(" ")}
+            className="flex min-h-9 items-center justify-between gap-2 rounded-lg px-2 py-1 text-sm font-medium text-primary hover:bg-accent"
           >
-            <div className="mb-3 flex items-center gap-2 text-sm text-[#666]">
-              <span
-                className={[
-                  "size-3 rounded-full",
-                  hskLevelMeta[story.hskLevel].dotClass,
-                ].join(" ")}
-              />
-              <span>{getHskLabel(story.hskLevel)}</span>
-              {readStoryIds.includes(story.id) ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#d6ead6] bg-[#f3fbf3] px-2 py-0.5 text-xs text-[#4f8454]">
-                  <CheckCircle2 className="size-3" />
-                  Read
-                </span>
-              ) : null}
-            </div>
-            <p className="text-base font-medium leading-6 text-[#202020] sm:text-lg sm:leading-7">
-              {story.titleTranslation}
-            </p>
-            <p className="mt-2 text-sm leading-6 text-[#757575]">{story.title}</p>
+            <span className="wrap-anywhere">{series.titleTranslation}</span>
+            <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0" />
           </Link>
-        ))}
-      </div>
-    </section>
+          <ol className="mt-1 space-y-1">
+            {series.stories.map((episode, index) => (
+              <li key={episode.id}>
+                <LessonLink
+                  story={episode}
+                  isRead={read.has(episode.id)}
+                  isCurrent={episode.slug === activeSlug}
+                  episode={index + 1}
+                />
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
+      {recommended.length ? (
+        <section className={cn(series && "border-t border-border pt-5")}>
+          <h2 className="mb-2 px-2 text-sm font-semibold text-foreground">Recommended lessons</h2>
+          <ul className="space-y-1">
+            {recommended.map((story) => (
+              <li key={story.id}>
+                <LessonLink story={story} isRead={read.has(story.id)} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </div>
   );
 }
 
-function SeriesCallout({ series }: { series: AppSeries }) {
+function LessonLink({
+  story,
+  isRead,
+  isCurrent = false,
+  episode,
+}: {
+  story: AppStory;
+  isRead: boolean;
+  isCurrent?: boolean;
+  episode?: number;
+}) {
   return (
     <Link
-      href={`/series/${series.slug}`}
+      href={`/stories/${story.slug}`}
       prefetch={false}
-      className="flex items-start justify-between gap-4 rounded-[24px] border border-[#eadcd2] bg-[#fff8f3] px-5 py-4 transition-colors hover:bg-white"
+      aria-current={isCurrent ? "page" : undefined}
+      className={cn(
+        "flex min-h-9 items-start gap-2 rounded-xl px-2 py-2 text-sm transition-colors",
+        isCurrent ? "bg-accent text-accent-foreground" : "hover:bg-muted",
+      )}
     >
-      <div className="space-y-1">
-        <p className="inline-flex items-center gap-2 text-sm font-medium text-[#8b6759]">
-          <Layers3 className="size-4" />
-          Part of a series
-        </p>
-        <p className="text-base font-semibold tracking-tight text-[#241815] sm:text-lg">
-          {series.titleTranslation}
-        </p>
-        <p className="text-sm leading-6 text-[#6c625d]">{series.summary}</p>
-      </div>
-      <span className="shrink-0 rounded-full border border-[#ead6cb] bg-white px-3 py-1 text-xs font-medium text-[#7a5a4f]">
-        {series.stories.length} lessons
+      {episode ? (
+        <span className="w-4 shrink-0 pt-0.5 text-right text-xs tabular-nums text-muted-foreground">
+          <span className="sr-only">Episode </span>{episode}
+        </span>
+      ) : null}
+      <span className="min-w-0 flex-1 space-y-1">
+        <span className="block wrap-anywhere font-medium leading-snug">{story.titleTranslation}</span>
+        <span lang="zh-Hans" className="block wrap-anywhere font-reading text-xs text-muted-foreground">{story.title}</span>
+        {episode ? null : <HskBadge level={story.hskLevel} />}
       </span>
+      {isRead ? (
+        <span className="shrink-0 pt-0.5 text-success">
+          <Check aria-hidden="true" className="size-3.5" />
+          <span className="sr-only">Read</span>
+        </span>
+      ) : null}
     </Link>
   );
 }

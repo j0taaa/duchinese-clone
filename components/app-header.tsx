@@ -59,7 +59,7 @@ export async function AppHeader({ active, mobileTabs = true }: AppHeaderProps) {
           <Link
             href="/"
             prefetch={false}
-            className="flex items-center gap-2.5 rounded-lg pr-1 text-[1.05rem] font-semibold tracking-tight"
+            className="flex min-h-9 items-center gap-2.5 rounded-lg pr-1 text-[1.05rem] font-semibold tracking-tight"
           >
             <BrandMark />
             <span>HanziLane</span>
