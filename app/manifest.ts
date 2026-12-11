@@ -8,8 +8,8 @@ export default function manifest(): MetadataRoute.Manifest {
       "Chinese reading practice with graded stories, series, vocabulary tracking, and AI-generated lessons.",
     start_url: "/",
     display: "standalone",
-    background_color: "#f7f0e8",
-    theme_color: "#ea4e47",
+    background_color: "#faf7f2",
+    theme_color: "#faf7f2",
     orientation: "portrait",
     icons: [
       {
@@ -21,11 +21,13 @@ export default function manifest(): MetadataRoute.Manifest {
         src: "/icon-512.png",
         sizes: "512x512",
         type: "image/png",
+        purpose: "any",
       },
       {
-        src: "/icon.svg",
-        sizes: "any",
-        type: "image/svg+xml",
+        src: "/icon-512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "maskable",
       },
     ],
   };
