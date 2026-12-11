@@ -1,12 +1,15 @@
+import { setTimeout } from "node:timers/promises";
 import { z } from "zod";
 
+import { AiGenerationError, aiGenerationTimeout } from "@/lib/ai-generation-error";
+import type { AiGeneration } from "@/lib/ai-quota";
 import {
   getOpenRouterAppHeaders,
   getOpenRouterChatUrl,
   getOpenRouterIdeaModel,
   getOpenRouterModel,
-  requireOpenRouterApiKey,
 } from "@/lib/openrouter-config";
+import { prisma } from "@/lib/prisma";
 import {
   countCjkHanziInSections,
   getSeriesEpisodeLengthBriefWithMinimum,
@@ -14,7 +17,8 @@ import {
   SERIES_EPISODE_MIN_HANZI,
   STANDALONE_LESSON_MIN_HANZI,
 } from "@/lib/story-length-standards";
-import { type HskLevel, storySectionsSchema, type StoryType } from "@/lib/stories";
+import type { HskLevel, StoryType } from "@/lib/stories";
+import { MAX_GENERATION_TOPIC_LENGTH } from "@/shared/generation-limits";
 
 type FocusCharacter = {
   hanzi: string;
@@ -22,41 +26,39 @@ type FocusCharacter = {
   definition: string | null;
 };
 
-const generatedStorySchema = z.object({
-  title: z.string().min(1),
-  titleTranslation: z.string().min(1),
-  summary: z.string().min(1),
-  sections: storySectionsSchema,
+const placeholder = /^(?:n[/.]a\.?|none|null|tbd|todo|(?:natural )?(?:english )?translation(?: (?:here|unavailable|not available|omitted|pending|for (?:this|that) section))?|(?:matching )?pinyin(?: (?:here|unavailable|not available|omitted|pending|for (?:this|that) section))?)$/i;
+
+const translatedText = z.string().trim().min(1).refine((text) => {
+  const unwrapped = text.replace(/^[\s\[<({]+|[\s\]>)}.!…]+$/g, "");
+  return /\p{Script=Latin}/u.test(unwrapped) && !placeholder.test(unwrapped);
 });
 
-export type GeneratedStoryPayload = z.infer<typeof generatedStorySchema>;
+const generatedStorySchema = z.object({
+  title: z.string().trim().min(1),
+  titleTranslation: translatedText,
+  summary: translatedText,
+  sections: z.array(z.object({
+    hanzi: z.string().trim().min(1),
+    pinyin: translatedText,
+    english: translatedText,
+  })).min(1),
+});
+
+type GeneratedStoryPayload = z.infer<typeof generatedStorySchema>;
 
 const generatedSeriesSchema = z.object({
-  seriesTitle: z.string().min(1),
-  seriesTitleTranslation: z.string().min(1),
-  seriesSummary: z.string().min(1),
+  seriesTitle: z.string().trim().min(1),
+  seriesTitleTranslation: translatedText,
+  seriesSummary: translatedText,
   episodes: z.array(generatedStorySchema).length(3),
 });
 
-export type GeneratedSeriesPayload = z.infer<typeof generatedSeriesSchema>;
-
-export type OpenRouterUsageSnapshot = {
+type OpenRouterUsageSnapshot = {
   promptTokens: number | null;
   completionTokens: number | null;
   totalTokens: number | null;
   costCredits: number | null;
   providerRequestId: string | null;
-};
-
-export type GeneratedStoryWithUsage = {
-  story: GeneratedStoryPayload & {
-    excerpt: string;
-    hanziText: string;
-    pinyinText: string;
-    englishTranslation: string;
-  };
-  usage: OpenRouterUsageSnapshot;
-  model: string;
 };
 
 export type GeneratedSeriesEpisode = GeneratedStoryPayload & {
@@ -66,24 +68,19 @@ export type GeneratedSeriesEpisode = GeneratedStoryPayload & {
   englishTranslation: string;
 };
 
-export type GeneratedSeriesWithUsage = {
-  seriesTitle: string;
-  seriesTitleTranslation: string;
-  seriesSummary: string;
-  episodes: GeneratedSeriesEpisode[];
-  usage: OpenRouterUsageSnapshot;
-  model: string;
-};
+const ideaOutputSchema = z.object({
+  kind: z.enum(["idea", "new_words"]),
+  text: z.string().nullable(),
+});
 
 const storyIdeaResponseSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("idea"), text: z.string().min(1) }),
+  z.object({ kind: z.literal("idea"), text: z.string().trim().min(1).max(MAX_GENERATION_TOPIC_LENGTH) }),
   z.object({ kind: z.literal("new_words") }),
 ]);
 
-export type StoryIdeaCallResult =
-  | { status: "idea"; text: string; model: string; usage: OpenRouterUsageSnapshot }
-  | { status: "new_words"; model: string; usage: OpenRouterUsageSnapshot }
-  | { status: "invalid"; model: string; usage: OpenRouterUsageSnapshot };
+type StoryIdeaCallResult =
+  | { status: "idea"; text: string }
+  | { status: "new_words" | "invalid" };
 
 function getHskBrief(hskLevel: HskLevel) {
   if (hskLevel === "6") {
@@ -160,52 +157,17 @@ function extractJson(text: string) {
 }
 
 function stringifyField(value: unknown): string {
-  if (typeof value === "string") {
-    return value.trim();
-  }
-  if (value == null) {
-    return "";
-  }
-  if (typeof value === "number" || typeof value === "boolean") {
-    return String(value).trim();
-  }
-  return "";
+  return typeof value === "string" ? value.trim() : "";
 }
 
-/**
- * Models sometimes omit keys, use alternate names, or leave holes in `sections`.
- * Normalize so Zod validation matches what we persist.
- */
-function sectionFromUnknown(entry: unknown): { hanzi: string; pinyin: string; english: string } | null {
-  if (!entry || typeof entry !== "object") {
-    return null;
-  }
+function sectionFromUnknown(entry: unknown) {
+  if (!entry || typeof entry !== "object") return entry;
 
   const o = entry as Record<string, unknown>;
-  const hanzi =
-    stringifyField(o.hanzi) ||
-    stringifyField(o.chinese) ||
-    stringifyField(o.zh) ||
-    stringifyField(o.text) ||
-    stringifyField(o.simplified);
-  const pinyin =
-    stringifyField(o.pinyin) ||
-    stringifyField(o.py) ||
-    stringifyField(o.romanization);
-  const english =
-    stringifyField(o.english) ||
-    stringifyField(o.en) ||
-    stringifyField(o.translation);
-
-  if (!hanzi) {
-    return null;
-  }
-
-  const placeholder = "—";
   return {
-    hanzi,
-    pinyin: pinyin || placeholder,
-    english: english || placeholder,
+    hanzi: stringifyField(o.hanzi ?? o.chinese ?? o.zh ?? o.text ?? o.simplified),
+    pinyin: stringifyField(o.pinyin ?? o.py ?? o.romanization),
+    english: stringifyField(o.english ?? o.en ?? o.translation),
   };
 }
 
@@ -221,9 +183,7 @@ function normalizeLessonJsonForSchema(lesson: unknown): unknown {
     return lesson;
   }
 
-  const sections = raw
-    .map((entry) => sectionFromUnknown(entry))
-    .filter((section): section is NonNullable<typeof section> => section !== null);
+  const sections = raw.map(sectionFromUnknown);
 
   return { ...o, sections };
 }
@@ -256,47 +216,21 @@ function formatFocusCharacters(characters: FocusCharacter[]) {
     .join(", ");
 }
 
-function readFiniteNumber(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    return null;
-  }
-  return value;
-}
+const providerUsageSchema = z.object({
+  prompt_tokens: z.int32().nonnegative().catch(-1),
+  completion_tokens: z.int32().nonnegative().catch(-1),
+  total_tokens: z.int32().nonnegative().catch(-1),
+  cost: z.number().nonnegative().lt(10_000_000_000).optional().catch(undefined),
+});
 
-function parseOpenRouterUsage(
-  responseJson: unknown,
-  providerRequestId: string | null,
-): OpenRouterUsageSnapshot {
-  if (!responseJson || typeof responseJson !== "object") {
-    return {
-      promptTokens: null,
-      completionTokens: null,
-      totalTokens: null,
-      costCredits: null,
-      providerRequestId,
-    };
-  }
-
-  const root = responseJson as Record<string, unknown>;
-  const usage = root.usage;
-
-  if (!usage || typeof usage !== "object") {
-    return {
-      promptTokens: null,
-      completionTokens: null,
-      totalTokens: null,
-      costCredits: null,
-      providerRequestId,
-    };
-  }
-
-  const u = usage as Record<string, unknown>;
-
+function parseOpenRouterUsage(responseJson: unknown, providerRequestId: string | null): OpenRouterUsageSnapshot {
+  const payload = z.object({ usage: providerUsageSchema }).safeParse(responseJson);
+  const usage = payload.data?.usage;
   return {
-    promptTokens: readFiniteNumber(u.prompt_tokens),
-    completionTokens: readFiniteNumber(u.completion_tokens),
-    totalTokens: readFiniteNumber(u.total_tokens),
-    costCredits: readFiniteNumber(u.cost),
+    promptTokens: usage && usage.prompt_tokens >= 0 ? usage.prompt_tokens : null,
+    completionTokens: usage && usage.completion_tokens >= 0 ? usage.completion_tokens : null,
+    totalTokens: usage && usage.total_tokens >= 0 ? usage.total_tokens : null,
+    costCredits: usage?.cost ?? null,
     providerRequestId,
   };
 }
@@ -318,128 +252,191 @@ function buildGradedLessonSystemPrompt(
 
 const LENGTH_RETRY_MAX = 5;
 
-function mergeOpenRouterUsage(
-  a: OpenRouterUsageSnapshot,
-  b: OpenRouterUsageSnapshot,
-): OpenRouterUsageSnapshot {
-  const sum = (x: number | null, y: number | null) =>
-    x == null && y == null ? null : (x ?? 0) + (y ?? 0);
-  return {
-    promptTokens: sum(a.promptTokens, b.promptTokens),
-    completionTokens: sum(a.completionTokens, b.completionTokens),
-    totalTokens: sum(a.totalTokens, b.totalTokens),
-    costCredits: sum(a.costCredits, b.costCredits),
-    providerRequestId: b.providerRequestId ?? a.providerRequestId,
-  };
+const MAX_TRANSPORT_RETRIES = 2;
+
+const openRouterResponseSchema = z.object({
+  id: z.string().optional(),
+  model: z.string().optional(),
+  choices: z.unknown(),
+  error: z.object({ code: z.number().optional(), message: z.string().optional() }).optional(),
+});
+
+const openRouterChoicesSchema = z.array(z.object({
+    message: z.object({
+      content: z.union([z.string(), z.array(z.object({ text: z.string().optional() }))]).nullish(),
+    }).optional(),
+  }));
+
+function checkDeadline(generation: AiGeneration) {
+  if (generation.signal.aborted) throw aiGenerationTimeout();
 }
 
-async function openRouterLessonChat(
-  kind: "story" | "series",
-  userContent: string,
-  lessonTextFormat: StoryType,
-  temperature = 0.8,
-): Promise<{
-  rawText: string;
-  usage: OpenRouterUsageSnapshot;
-  model: string;
-}> {
-  const apiKey = requireOpenRouterApiKey();
-  const baseUrl = getOpenRouterChatUrl();
-  const model = getOpenRouterModel();
-  const appHeaders = getOpenRouterAppHeaders();
+function modelUnavailable() {
+  return new AiGenerationError(502, "The AI provider could not complete the generation. Please try again.");
+}
 
-  const response = await fetch(baseUrl, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-      ...appHeaders,
-    },
-    body: JSON.stringify({
+function invalidLesson() {
+  return new AiGenerationError(502, "The AI provider returned an incomplete lesson. Please try again.");
+}
+
+async function callOpenRouter(
+  generation: AiGeneration,
+  options: {
+    model: string;
+    schemaName: string;
+    schema: z.ZodType;
+    maxTokens: number;
+    temperature: number;
+    messages: { role: "system" | "user"; content: string }[];
+  },
+): Promise<string> {
+  const { model, schemaName, schema, maxTokens, temperature, messages } = options;
+  const jsonSchema = z.toJSONSchema(schema, { target: "draft-7" });
+  delete jsonSchema.$schema;
+  let retries = 0;
+
+  for (;;) {
+    checkDeadline(generation);
+    const structured = !generation.modelsWithoutStructuredOutput.has(model);
+    const body = JSON.stringify({
       model,
       temperature,
-      messages: [
-        { role: "system", content: buildGradedLessonSystemPrompt(kind, lessonTextFormat) },
-        { role: "user", content: userContent },
-      ],
-    }),
-    cache: "no-store",
+      max_tokens: maxTokens,
+      messages,
+      ...(structured && {
+        provider: { require_parameters: true },
+        response_format: {
+          type: "json_schema",
+          json_schema: { name: schemaName, strict: true, schema: jsonSchema },
+        },
+      }),
+    });
+    const event = await prisma.aiUsageEvent.create({
+      data: { userId: generation.userId, generationRequestId: generation.id, model },
+      select: { id: true },
+    });
+
+    let status: number | undefined;
+    let raw: unknown;
+    try {
+      const response = await fetch(getOpenRouterChatUrl(), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${generation.apiKey}`,
+          ...getOpenRouterAppHeaders(),
+        },
+        body,
+        cache: "no-store",
+        redirect: "error",
+        signal: generation.signal,
+      });
+      status = response.status;
+      raw = await response.json();
+    } catch (error) {
+      checkDeadline(generation);
+      if (!(error instanceof SyntaxError) && !(error instanceof TypeError)) throw error;
+      // An interrupted response body is a network failure. A complete,
+      // non-JSON reply still uses the provider's HTTP status.
+      if (error instanceof TypeError && status === 200) status = undefined;
+    }
+
+    const parsed = openRouterResponseSchema.safeParse(raw);
+    const result = parsed.success ? parsed.data : undefined;
+    const providerRequestId = result?.id ?? null;
+    if (raw && typeof raw === "object") {
+      await prisma.aiUsageEvent.update({
+        where: { id: event.id },
+        data: { ...parseOpenRouterUsage(raw, providerRequestId), model: result?.model ?? model },
+      });
+    }
+
+    checkDeadline(generation);
+    const errorStatus = status === 200 ? result?.error?.code : status;
+    const errorMessage = result?.error?.message ?? "";
+    if (structured && (errorStatus === 400 || errorStatus === 404 || errorStatus === 422) &&
+        /response[ _-]?format|json[ _-]?schema|structured[ _-]?outputs?|no endpoints .*requested parameters/i.test(errorMessage)) {
+      generation.modelsWithoutStructuredOutput.add(model);
+      continue;
+    }
+
+    const transient = status === undefined || errorStatus === 429 ||
+      (errorStatus !== undefined && errorStatus >= 500 && errorStatus < 600);
+    if (transient && retries < MAX_TRANSPORT_RETRIES) {
+      const delay = Math.min(250 * 2 ** retries, 1_000);
+      retries += 1;
+      try {
+        await setTimeout(delay, undefined, { signal: generation.signal });
+      } catch (error) {
+        checkDeadline(generation);
+        throw error;
+      }
+      continue;
+    }
+    if (status !== 200 || result?.error) throw modelUnavailable();
+
+    const choices = openRouterChoicesSchema.safeParse(result?.choices);
+    const content = choices.data?.[0]?.message?.content;
+    return typeof content === "string" ? content : content?.map((part) => part.text ?? "").join("") ?? "";
+  }
+}
+
+async function fetchLessonPayload<T>(
+  generation: AiGeneration,
+  userContent: string,
+  lessonTextFormat: StoryType,
+  kind: "story" | "series",
+  schema: z.ZodType<T>,
+  normalize: (raw: unknown) => unknown,
+): Promise<T> {
+  const rawText = await callOpenRouter(generation, {
+    model: getOpenRouterModel(),
+    schemaName: kind === "story" ? "graded_lesson" : "graded_series",
+    schema,
+    maxTokens: kind === "story" ? 4_000 : 12_000,
+    temperature: 0.8,
+    messages: [
+      { role: "system", content: buildGradedLessonSystemPrompt(kind, lessonTextFormat) },
+      { role: "user", content: userContent },
+    ],
   });
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Model request failed: ${response.status} ${errorText}`);
+  let rawJson: unknown;
+  try {
+    rawJson = JSON.parse(extractJson(rawText));
+  } catch {
+    throw invalidLesson();
   }
 
-  const json = (await response.json()) as {
-    id?: string;
-    choices?: Array<{
-      message?: {
-        content?: string | Array<{ text?: string }>;
-      };
-    }>;
-  };
-
-  const providerRequestId = typeof json.id === "string" ? json.id : null;
-  const usage = parseOpenRouterUsage(json, providerRequestId);
-
-  const rawContent = json.choices?.[0]?.message?.content;
-  const rawText =
-    typeof rawContent === "string"
-      ? rawContent
-      : Array.isArray(rawContent)
-        ? rawContent.map((part) => part.text ?? "").join("")
-        : "";
-
-  return { rawText, usage, model };
+  const checked = schema.safeParse(normalize(rawJson));
+  if (!checked.success) throw invalidLesson();
+  return checked.data;
 }
 
-async function fetchSingleLessonPayloadFromModel(
+function fetchSingleLessonPayloadFromModel(
+  generation: AiGeneration,
   userContent: string,
-  lessonTextFormat: StoryType,
-): Promise<{
-  payload: GeneratedStoryPayload;
-  usage: OpenRouterUsageSnapshot;
-  model: string;
-}> {
-  const { rawText, usage, model } = await openRouterLessonChat(
-    "story",
-    userContent,
-    lessonTextFormat,
-    0.8,
-  );
-  const rawJson = JSON.parse(extractJson(rawText));
-  const payload = generatedStorySchema.parse(normalizeLessonJsonForSchema(rawJson));
-  return { payload, usage, model };
+  type: StoryType,
+) {
+  return fetchLessonPayload(generation, userContent, type, "story", generatedStorySchema, normalizeLessonJsonForSchema);
 }
 
-async function fetchSingleSeriesPayloadFromModel(
+function fetchSingleSeriesPayloadFromModel(
+  generation: AiGeneration,
   userContent: string,
-  lessonTextFormat: StoryType,
-): Promise<{
-  payload: GeneratedSeriesPayload;
-  usage: OpenRouterUsageSnapshot;
-  model: string;
-}> {
-  const { rawText, usage, model } = await openRouterLessonChat(
-    "series",
-    userContent,
-    lessonTextFormat,
-    0.8,
-  );
-  const rawJson = JSON.parse(extractJson(rawText));
-  const payload = generatedSeriesSchema.parse(normalizeSeriesJsonForSchema(rawJson));
-  return { payload, usage, model };
+  type: StoryType,
+) {
+  return fetchLessonPayload(generation, userContent, type, "series", generatedSeriesSchema, normalizeSeriesJsonForSchema);
 }
 
-async function reviseLessonToMeetMinCjk(input: {
+async function reviseLessonToMeetMinCjk(generation: AiGeneration, input: {
   payload: GeneratedStoryPayload;
   minCjk: number;
   actualCjk: number;
   hskLevel: HskLevel;
   type: StoryType;
   framingLines: string;
-}): Promise<{ payload: GeneratedStoryPayload; usage: OpenRouterUsageSnapshot; model: string }> {
+}) {
   const deficit = input.minCjk - input.actualCjk;
   const serialized = JSON.stringify(
     {
@@ -468,21 +465,17 @@ Return a COMPLETE replacement JSON object with keys "title", "titleTranslation",
 Previous JSON (expand this; do not return a shorter lesson):
 ${serialized}`;
 
-  return fetchSingleLessonPayloadFromModel(userContent, input.type);
+  return fetchSingleLessonPayloadFromModel(generation, userContent, input.type);
 }
 
-async function ensureLessonMeetsMinCjk(input: {
+async function ensureLessonMeetsMinCjk(generation: AiGeneration, input: {
   payload: GeneratedStoryPayload;
   minCjk: number;
   hskLevel: HskLevel;
   type: StoryType;
   framingLines: string;
-  baseUsage: OpenRouterUsageSnapshot;
-  baseModel: string;
-}): Promise<{ payload: GeneratedStoryPayload; usage: OpenRouterUsageSnapshot; model: string }> {
+}) {
   let payload = input.payload;
-  let usage = input.baseUsage;
-  let model = input.baseModel;
   let count = countCjkHanziInSections(payload.sections);
   let lastCount = -1;
   let sameCountStreak = 0;
@@ -498,7 +491,7 @@ async function ensureLessonMeetsMinCjk(input: {
     }
     lastCount = count;
 
-    const rev = await reviseLessonToMeetMinCjk({
+    payload = await reviseLessonToMeetMinCjk(generation, {
       payload,
       minCjk: input.minCjk,
       actualCjk: count,
@@ -506,46 +499,36 @@ async function ensureLessonMeetsMinCjk(input: {
       type: input.type,
       framingLines: input.framingLines,
     });
-    payload = rev.payload;
-    usage = mergeOpenRouterUsage(usage, rev.usage);
-    model = rev.model;
     count = countCjkHanziInSections(payload.sections);
   }
 
-  return { payload, usage, model };
+  if (count < input.minCjk) throw invalidLesson();
+  return payload;
 }
 
-async function ensureSeriesEpisodesMeetMinCjk(input: {
+async function ensureSeriesEpisodesMeetMinCjk(generation: AiGeneration, input: {
   episodes: GeneratedStoryPayload[];
   minCjkPerEpisode: number;
   hskLevel: HskLevel;
   type: StoryType;
   seriesTitleTranslation: string;
-  baseUsage: OpenRouterUsageSnapshot;
-  baseModel: string;
-}): Promise<{ episodes: GeneratedStoryPayload[]; usage: OpenRouterUsageSnapshot; model: string }> {
-  let usage = input.baseUsage;
-  let model = input.baseModel;
+}) {
   const out: GeneratedStoryPayload[] = [];
 
   for (let ei = 0; ei < input.episodes.length; ei += 1) {
     const ep = input.episodes[ei]!;
     const framingLines = `This is episode ${ei + 1} of ${input.episodes.length} in the series "${input.seriesTitleTranslation}". Mandatory text format for the whole series: ${input.type}. It should read well on its own and fit the three-episode arc (intro → develop → close).`;
-    const ensured = await ensureLessonMeetsMinCjk({
+    const ensured = await ensureLessonMeetsMinCjk(generation, {
       payload: ep,
       minCjk: input.minCjkPerEpisode,
       hskLevel: input.hskLevel,
       type: input.type,
       framingLines,
-      baseUsage: usage,
-      baseModel: model,
     });
-    out.push(ensured.payload);
-    usage = ensured.usage;
-    model = ensured.model;
+    out.push(ensured);
   }
 
-  return { episodes: out, usage, model };
+  return out;
 }
 
 function normalizeStoryIdeaJson(raw: unknown): unknown {
@@ -573,110 +556,69 @@ function normalizeStoryIdeaJson(raw: unknown): unknown {
   return raw;
 }
 
-export async function generateStoryIdeaWithModel(input: {
+export async function generateStoryIdeaWithModel(generation: AiGeneration, input: {
   hskLevel: HskLevel;
   seedWords: string[];
 }): Promise<StoryIdeaCallResult> {
-  const apiKey = requireOpenRouterApiKey();
-  const baseUrl = getOpenRouterChatUrl();
-  const model = getOpenRouterIdeaModel();
-  const appHeaders = getOpenRouterAppHeaders();
   const wordList = input.seedWords.length
     ? input.seedWords.join(", ")
     : "(no seed list — invent a fresh everyday premise)";
 
-  const response = await fetch(baseUrl, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-      ...appHeaders,
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.85,
-      max_tokens: 380,
-      messages: [
-        {
-          role: "system",
-          content:
-            'You invent short English premises for Chinese graded readers. Reply with ONE JSON object only, no markdown. Allowed shapes: {"kind":"idea","text":"..."} OR {"kind":"new_words"}. The "text" field is 1–3 sentences in English describing a concrete scene or situation suitable as a story topic.',
-        },
-        {
-          role: "user",
-          content: `HSK level (for vocabulary spirit only): ${input.hskLevel}
+  const content = await callOpenRouter(generation, {
+    model: getOpenRouterIdeaModel(),
+    schemaName: "lesson_idea",
+    schema: ideaOutputSchema,
+    temperature: 0.85,
+    maxTokens: 380,
+    messages: [
+      {
+        role: "system",
+        content:
+          'You invent short English premises for Chinese graded readers. Reply with ONE JSON object only, no markdown. Allowed shapes: {"kind":"idea","text":"..."} OR {"kind":"new_words","text":null}. The "text" field is 1–3 sentences in English describing a concrete scene or situation suitable as a story topic.',
+      },
+      {
+        role: "user",
+        content: `HSK level (for vocabulary spirit only): ${input.hskLevel}
 
 Seed words (optional background flavor only — NOT the plot engine): ${wordList}
 
 Rules:
 - The story can be about anything plausible; seeds may appear only as passing detail, or not at all if they would derail the premise.
 - Example: a historical warrior tale may mention a mountain in one clause without making the whole story "about climbing".
-- If the five seeds are too awkward to combine naturally, respond with {"kind":"new_words"} so we can draw a new batch.
+- If the five seeds are too awkward to combine naturally, respond with {"kind":"new_words","text":null} so we can draw a new batch.
 - "text" must be English only, specific, and learner-friendly (no graphic violence, no sexual content).${POP_CULTURE_GUIDANCE_PREMISE}`,
-        },
-      ],
-    }),
-    cache: "no-store",
+      },
+    ],
   });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Model request failed: ${response.status} ${errorText}`);
-  }
-
-  const json = (await response.json()) as {
-    id?: string;
-    choices?: Array<{
-      message?: {
-        content?: string | Array<{ text?: string }>;
-      };
-    }>;
-  };
-
-  const providerRequestId = typeof json.id === "string" ? json.id : null;
-  const usage = parseOpenRouterUsage(json, providerRequestId);
-
-  const rawContent = json.choices?.[0]?.message?.content;
-  const content =
-    typeof rawContent === "string"
-      ? rawContent
-      : Array.isArray(rawContent)
-        ? rawContent.map((part) => part.text ?? "").join("")
-        : "";
 
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(extractJson(content));
   } catch {
-    return { status: "invalid", model, usage };
+    return { status: "invalid" };
   }
 
   const normalized = normalizeStoryIdeaJson(parsedJson);
   const checked = storyIdeaResponseSchema.safeParse(normalized);
 
   if (!checked.success) {
-    return { status: "invalid", model, usage };
+    return { status: "invalid" };
   }
 
   if (checked.data.kind === "new_words") {
-    return { status: "new_words", model, usage };
+    return { status: "new_words" };
   }
 
-  const text = checked.data.text.trim();
-  if (!text) {
-    return { status: "invalid", model, usage };
-  }
-
-  return { status: "idea", text, model, usage };
+  return { status: "idea", text: checked.data.text };
 }
 
-export async function generateStoryWithModel(input: {
+export async function generateStoryWithModel(generation: AiGeneration, input: {
   topic: string;
   hskLevel: HskLevel;
   type: StoryType;
   length: "short" | "medium" | "long";
   focusCharacters?: FocusCharacter[];
-}): Promise<GeneratedStoryWithUsage> {
+}) {
   const focusCharactersBrief =
     input.focusCharacters && input.focusCharacters.length
       ? `- Naturally include each of these focus characters at least once: ${formatFocusCharacters(input.focusCharacters)}
@@ -712,36 +654,16 @@ ${focusCharactersBrief}
 - Every section MUST include non-empty string values for "hanzi", "pinyin", and "english" (no nulls, no missing keys).
 - Make the lesson pleasant to read and useful for study.${POP_CULTURE_GUIDANCE_LESSON}`;
 
-  const first = await fetchSingleLessonPayloadFromModel(userContent, input.type);
+  const first = await fetchSingleLessonPayloadFromModel(generation, userContent, input.type);
   const framingLines = `Topic: ${input.topic}. Keep the same text format (${input.type}) when expanding.`;
-  const ensured = await ensureLessonMeetsMinCjk({
-    payload: first.payload,
+  const ensured = await ensureLessonMeetsMinCjk(generation, {
+    payload: first,
     minCjk,
     hskLevel: input.hskLevel,
     type: input.type,
     framingLines,
-    baseUsage: first.usage,
-    baseModel: first.model,
   });
-  const parsed = ensured.payload;
-
-  const hanziText = parsed.sections.map((section) => section.hanzi).join("\n");
-  const pinyinText = parsed.sections.map((section) => section.pinyin).join("\n");
-  const englishTranslation = parsed.sections
-    .map((section) => section.english)
-    .join("\n\n");
-
-  return {
-    model: ensured.model,
-    usage: ensured.usage,
-    story: {
-      ...parsed,
-      excerpt: parsed.sections[0]?.hanzi.slice(0, 72) ?? parsed.title,
-      hanziText,
-      pinyinText,
-      englishTranslation,
-    },
-  };
+  return mapEpisodeToGenerated(ensured);
 }
 
 function mapEpisodeToGenerated(episode: GeneratedStoryPayload): GeneratedSeriesEpisode {
@@ -760,13 +682,13 @@ function mapEpisodeToGenerated(episode: GeneratedStoryPayload): GeneratedSeriesE
   };
 }
 
-export async function generateSeriesWithModel(input: {
+export async function generateSeriesWithModel(generation: AiGeneration, input: {
   topic: string;
   hskLevel: HskLevel;
   type: StoryType;
   length: "short" | "medium" | "long";
   focusCharacters?: FocusCharacter[];
-}): Promise<GeneratedSeriesWithUsage> {
+}) {
   const focusCharactersBrief =
     input.focusCharacters && input.focusCharacters.length
       ? `- Naturally include each of these focus characters at least once across the three episodes: ${formatFocusCharacters(input.focusCharacters)}
@@ -815,39 +737,19 @@ Return JSON with this exact shape:
 - Each episode needs the same section structure as a standalone lesson.
 - Every section MUST be an object with non-empty string values for "hanzi", "pinyin", and "english" (no nulls, no missing keys).${POP_CULTURE_GUIDANCE_LESSON}`;
 
-  const first = await fetchSingleSeriesPayloadFromModel(userContent, input.type);
-  const withLengths = await ensureSeriesEpisodesMeetMinCjk({
-    episodes: first.payload.episodes,
+  const first = await fetchSingleSeriesPayloadFromModel(generation, userContent, input.type);
+  const episodes = await ensureSeriesEpisodesMeetMinCjk(generation, {
+    episodes: first.episodes,
     minCjkPerEpisode: minPerEp,
     hskLevel: input.hskLevel,
     type: input.type,
-    seriesTitleTranslation: first.payload.seriesTitleTranslation,
-    baseUsage: first.usage,
-    baseModel: first.model,
+    seriesTitleTranslation: first.seriesTitleTranslation,
   });
 
-  const parsed = {
-    ...first.payload,
-    episodes: withLengths.episodes,
-  };
-
-  return {
-    model: withLengths.model,
-    usage: withLengths.usage,
-    seriesTitle: parsed.seriesTitle,
-    seriesTitleTranslation: parsed.seriesTitleTranslation,
-    seriesSummary: parsed.seriesSummary,
-    episodes: parsed.episodes.map(mapEpisodeToGenerated),
-  };
+  return { ...first, episodes: episodes.map(mapEpisodeToGenerated) };
 }
 
-export type GeneratedNextSeriesEpisodeWithUsage = {
-  episode: GeneratedSeriesEpisode;
-  model: string;
-  usage: OpenRouterUsageSnapshot;
-};
-
-export async function generateSeriesNextEpisodeWithModel(input: {
+export async function generateSeriesNextEpisodeWithModel(generation: AiGeneration, input: {
   hskLevel: HskLevel;
   type: StoryType;
   length: "short" | "medium" | "long";
@@ -856,7 +758,7 @@ export async function generateSeriesNextEpisodeWithModel(input: {
   seriesTitleTranslation: string;
   seriesSummary: string;
   priorEpisodesContext: string;
-}): Promise<GeneratedNextSeriesEpisodeWithUsage> {
+}) {
   const minCjk = SERIES_EPISODE_MIN_HANZI[input.length];
   const userContent = `You are writing the NEXT episode of an existing Chinese graded-reader series (episode ${input.nextEpisodeNumber} in order). Continue the same story world, voice, and learner level. Do not summarize earlier episodes as a recap lesson — advance the plot or emotional arc naturally.
 
@@ -892,21 +794,15 @@ Other requirements:
 - Every section MUST include non-empty string values for "hanzi", "pinyin", and "english" (no nulls, no missing keys).
 - Make the lesson pleasant to read and useful for study.${POP_CULTURE_GUIDANCE_LESSON}`;
 
-  const first = await fetchSingleLessonPayloadFromModel(userContent, input.type);
+  const first = await fetchSingleLessonPayloadFromModel(generation, userContent, input.type);
   const framingLines = `Series: "${input.seriesTitleTranslation}". Episode ${input.nextEpisodeNumber}. Keep text format (${input.type}) when expanding. Continue the arc from the prior episodes excerpt above.`;
-  const ensured = await ensureLessonMeetsMinCjk({
-    payload: first.payload,
+  const ensured = await ensureLessonMeetsMinCjk(generation, {
+    payload: first,
     minCjk,
     hskLevel: input.hskLevel,
     type: input.type,
     framingLines,
-    baseUsage: first.usage,
-    baseModel: first.model,
   });
 
-  return {
-    model: ensured.model,
-    usage: ensured.usage,
-    episode: mapEpisodeToGenerated(ensured.payload),
-  };
+  return mapEpisodeToGenerated(ensured);
 }

@@ -21,6 +21,11 @@ Set `BETTER_AUTH_SECRET` in `.env` to the generated value, then run `npm run dev
 | `BETTER_AUTH_URL` | Canonical auth origin. Use `http://localhost:3000` for local development and the public HTTPS origin in production. |
 | `NEXT_PUBLIC_APP_URL` | Public app origin. Set it to the same URL as `BETTER_AUTH_URL`. |
 | `OPENROUTER_API_KEY` | Optional server-side OpenRouter key for generating lessons. Leave it blank to run the reader without AI generation. |
+| `AI_USER_DAILY_GENERATIONS` | Generation requests per account per UTC day. Default `15`. |
+| `AI_GLOBAL_DAILY_GENERATIONS` | Generation requests across all accounts per UTC day. Default `150`. |
+| `AI_GENERATION_TIMEOUT_MS` | Deadline for the full AI pipeline in milliseconds. Default `120000`, maximum `300000`. |
+
+Each story, series, episode append, or infinite-feed AI fallback uses one slot once admitted, including failed generations. Topic selection, retries, and revisions share that slot. Each account can run one generation at a time. Daily limits reset at midnight UTC. Generation endpoints accept request bodies up to 8 KiB and custom topics up to 500 characters.
 
 ## Run with Docker
 

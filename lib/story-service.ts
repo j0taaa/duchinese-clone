@@ -575,38 +575,7 @@ export async function getSeriesForAccessibleStory(storySlug: string, userId?: st
   return getSeriesForStory(storySlug, stories);
 }
 
-export type AiUsageForStory = {
-  model: string;
-  promptTokens: number | null;
-  completionTokens: number | null;
-  totalTokens: number | null;
-  costCredits: number | null;
-  providerRequestId: string | null;
-};
-
-export async function recordStandaloneAiUsage(input: {
-  userId: string;
-  storyId?: string | null;
-  aiUsage: AiUsageForStory;
-}) {
-  const usage = input.aiUsage;
-  await prisma.aiUsageEvent.create({
-    data: {
-      userId: input.userId,
-      storyId: input.storyId ?? null,
-      model: usage.model,
-      promptTokens: usage.promptTokens,
-      completionTokens: usage.completionTokens,
-      totalTokens: usage.totalTokens,
-      costCredits:
-        usage.costCredits != null ? new Prisma.Decimal(usage.costCredits) : null,
-      providerRequestId: usage.providerRequestId,
-    },
-  });
-}
-
 export type AiUsageProfileSummary = {
-  generationCount: number;
   totalPromptTokens: number;
   totalCompletionTokens: number;
   totalTokens: number;
@@ -631,7 +600,6 @@ export async function getAiUsageProfileData(userId: string): Promise<{
   const [aggregate, recentRaw] = await Promise.all([
     prisma.aiUsageEvent.aggregate({
       where: { userId },
-      _count: { _all: true },
       _sum: {
         promptTokens: true,
         completionTokens: true,
@@ -674,7 +642,6 @@ export async function getAiUsageProfileData(userId: string): Promise<{
 
   return {
     summary: {
-      generationCount: aggregate._count._all,
       totalPromptTokens: aggregate._sum.promptTokens ?? 0,
       totalCompletionTokens: aggregate._sum.completionTokens ?? 0,
       totalTokens: aggregate._sum.totalTokens ?? 0,
@@ -700,41 +667,8 @@ export async function createGeneratedStory(input: {
   level: StoryLevel;
   visibility: StoryVisibility;
   lessonLength?: LessonLength | null;
-  aiUsage?: AiUsageForStory;
+  generationRequestId: string;
 }) {
-  if (!input.aiUsage) {
-    const story = await prisma.story.create({
-      data: {
-        slug: input.slug,
-        title: input.title,
-        titleTranslation: input.titleTranslation,
-        summary: input.summary,
-        excerpt: input.excerpt,
-        hanziText: input.hanziText,
-        pinyinText: input.pinyinText,
-        englishTranslation: input.englishTranslation,
-        sections: input.sections,
-        type: input.type,
-        hskLevel: input.hskLevel,
-        level: input.level,
-        visibility: input.visibility,
-        isSeeded: false,
-        authorUserId: input.userId,
-        lessonLength: input.lessonLength ?? null,
-      },
-    });
-
-    await syncStoryHanziIndex(prisma, story.id, {
-      title: story.title,
-      hanziText: story.hanziText,
-      sections: input.sections,
-    });
-
-    return mapStory(story);
-  }
-
-  const usage = input.aiUsage;
-
   return prisma.$transaction(async (tx) => {
     const story = await tx.story.create({
       data: {
@@ -757,18 +691,9 @@ export async function createGeneratedStory(input: {
       },
     });
 
-    await tx.aiUsageEvent.create({
-      data: {
-        userId: input.userId,
-        storyId: story.id,
-        model: usage.model,
-        promptTokens: usage.promptTokens,
-        completionTokens: usage.completionTokens,
-        totalTokens: usage.totalTokens,
-        costCredits:
-          usage.costCredits != null ? new Prisma.Decimal(usage.costCredits) : null,
-        providerRequestId: usage.providerRequestId,
-      },
+    await tx.aiUsageEvent.updateMany({
+      where: { generationRequestId: input.generationRequestId },
+      data: { storyId: story.id },
     });
 
     await syncStoryHanziIndex(tx, story.id, {
@@ -797,10 +722,8 @@ export async function createGeneratedSeries(input: {
   level: StoryLevel;
   visibility: StoryVisibility;
   lessonLength: LessonLength;
-  aiUsage: AiUsageForStory;
+  generationRequestId: string;
 }) {
-  const usage = input.aiUsage;
-
   return prisma.$transaction(async (tx) => {
     const mapped: AppStory[] = [];
     const stamp = Date.now().toString().slice(-7);
@@ -858,18 +781,9 @@ export async function createGeneratedSeries(input: {
     const first = mapped[0];
 
     if (first) {
-      await tx.aiUsageEvent.create({
-        data: {
-          userId: input.userId,
-          storyId: first.id,
-          model: usage.model,
-          promptTokens: usage.promptTokens,
-          completionTokens: usage.completionTokens,
-          totalTokens: usage.totalTokens,
-          costCredits:
-            usage.costCredits != null ? new Prisma.Decimal(usage.costCredits) : null,
-          providerRequestId: usage.providerRequestId,
-        },
+      await tx.aiUsageEvent.updateMany({
+        where: { generationRequestId: input.generationRequestId },
+        data: { storyId: first.id },
       });
     }
 
@@ -884,7 +798,6 @@ export async function createGeneratedSeries(input: {
 export async function appendGeneratedSeriesEpisode(input: {
   userId: string;
   seriesGroupSlug: string;
-  nextEpisodeNumber: number;
   seriesTitle: string;
   seriesTitleTranslation: string;
   seriesSummary: string;
@@ -894,18 +807,22 @@ export async function appendGeneratedSeriesEpisode(input: {
   level: StoryLevel;
   visibility: StoryVisibility;
   lessonLength: LessonLength;
-  aiUsage: AiUsageForStory;
+  generationRequestId: string;
 }): Promise<AppStory> {
-  const usage = input.aiUsage;
-  const stamp = Date.now().toString().slice(-7);
   const ep = input.episode;
-  const baseSlug =
-    slugify(ep.titleTranslation) ||
-    slugify(ep.title) ||
-    `episode-${input.nextEpisodeNumber}`;
-  const slug = `${baseSlug}-${stamp}-e${input.nextEpisodeNumber}`;
 
   return prisma.$transaction(async (tx) => {
+    // Assign the episode number and insert it under the same series lock.
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(1872400102, hashtext(${input.seriesGroupSlug}))`;
+    const { _max } = await tx.story.aggregate({
+      where: { seriesGroupSlug: input.seriesGroupSlug },
+      _max: { seriesEpisode: true },
+    });
+    const nextEpisodeNumber = (_max.seriesEpisode ?? 0) + 1;
+    const baseSlug = slugify(ep.titleTranslation) || slugify(ep.title) || `episode-${nextEpisodeNumber}`;
+    const stamp = Date.now().toString().slice(-7);
+    const slug = `${baseSlug}-${stamp}-e${nextEpisodeNumber}`;
+
     const row = await tx.story.create({
       data: {
         slug,
@@ -924,7 +841,7 @@ export async function appendGeneratedSeriesEpisode(input: {
         isSeeded: false,
         author: { connect: { id: input.userId } },
         seriesGroupSlug: input.seriesGroupSlug,
-        seriesEpisode: input.nextEpisodeNumber,
+        seriesEpisode: nextEpisodeNumber,
         seriesTitle: input.seriesTitle,
         seriesTitleTranslation: input.seriesTitleTranslation,
         seriesSummary: input.seriesSummary,
@@ -939,18 +856,9 @@ export async function appendGeneratedSeriesEpisode(input: {
       },
     });
 
-    await tx.aiUsageEvent.create({
-      data: {
-        userId: input.userId,
-        storyId: row.id,
-        model: usage.model,
-        promptTokens: usage.promptTokens,
-        completionTokens: usage.completionTokens,
-        totalTokens: usage.totalTokens,
-        costCredits:
-          usage.costCredits != null ? new Prisma.Decimal(usage.costCredits) : null,
-        providerRequestId: usage.providerRequestId,
-      },
+    await tx.aiUsageEvent.updateMany({
+      where: { generationRequestId: input.generationRequestId },
+      data: { storyId: row.id },
     });
 
     await syncStoryHanziIndex(tx, row.id, {
@@ -960,7 +868,7 @@ export async function appendGeneratedSeriesEpisode(input: {
     });
 
     return mapStory(row);
-  });
+  }, { isolationLevel: "ReadCommitted" });
 }
 
 export { newSeriesGroupSlug };

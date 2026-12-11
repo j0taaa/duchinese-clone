@@ -1,0 +1,1 @@
+export const MAX_GENERATION_TOPIC_LENGTH = 500;

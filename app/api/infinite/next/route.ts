@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { buildReaderStory } from "@/lib/dictionary";
+import { AiGenerationError } from "@/lib/ai-generation-error";
+import { generationErrorResponse, readGenerationJson } from "@/lib/ai-generation-http";
 import { resolveNextInfiniteStory } from "@/lib/infinite-feed";
 import { getServerSession } from "@/lib/session";
 import { hskLevelValues } from "@/lib/stories";
@@ -11,7 +13,15 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const parsed = bodySchema.safeParse(await request.json().catch(() => ({})));
+  let body: unknown;
+  try {
+    body = await readGenerationJson(request);
+  } catch (error) {
+    const response = generationErrorResponse(error, "Could not read the generation request.", { ok: false });
+    return response;
+  }
+
+  const parsed = bodySchema.safeParse(body);
 
   if (!parsed.success) {
     return NextResponse.json(
@@ -27,16 +37,13 @@ export async function POST(request: Request) {
   });
 
   if (!result.ok) {
-    const status =
-      result.code === "NO_STORIES"
-        ? 404
-        : result.code === "INVALID_HSK"
-          ? 400
-          : 503;
-    return NextResponse.json(
-      { ok: false, error: result.error, code: result.code },
-      { status },
+    const status = result.status ?? (result.code === "NO_STORIES" ? 404 : result.code === "INVALID_HSK" ? 400 : 503);
+    const response = generationErrorResponse(
+      new AiGenerationError(status, result.error, result.resetAt),
+      result.error,
+      { ok: false, code: result.code },
     );
+    return response;
   }
 
   const readerStory = buildReaderStory(result.story);

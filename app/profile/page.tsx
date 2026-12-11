@@ -5,6 +5,7 @@ import { AppHeader } from "@/components/app-header";
 import { PageContainer, PageHeader, SectionHeader } from "@/components/page";
 import { ProfileAiUsage } from "@/components/profile-ai-usage";
 import { SignOutButton } from "@/components/sign-out-button";
+import { getAiQuota } from "@/lib/ai-quota";
 import { requireServerSession } from "@/lib/session";
 import {
   getAiUsageProfileData,
@@ -15,10 +16,11 @@ import {
 export default async function ProfilePage() {
   const session = await requireServerSession();
   const { name, email, id } = session.user;
-  const [usage, readStoryIds, vocabularyStats] = await Promise.all([
+  const [usage, readStoryIds, vocabularyStats, quota] = await Promise.all([
     getAiUsageProfileData(id),
     listReadStoryIdsForUser(id),
     getVocabularyReadStatsForUser(id),
+    getAiQuota(id),
   ]);
   const initials = name
     .trim()
@@ -76,7 +78,7 @@ export default async function ProfilePage() {
             </section>
           </div>
 
-          <ProfileAiUsage summary={usage.summary} recent={usage.recent} />
+          <ProfileAiUsage summary={usage.summary} recent={usage.recent} quota={quota} />
         </div>
       </PageContainer>
     </main>

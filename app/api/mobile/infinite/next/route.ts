@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { AiGenerationError } from "@/lib/ai-generation-error";
+import { generationErrorResponse, readGenerationJson } from "@/lib/ai-generation-http";
 import { resolveNextInfiniteStory } from "@/lib/infinite-feed";
 import { mobileOptions, withMobileCors } from "@/lib/mobile-api";
 import { serializeStory } from "@/lib/mobile-serialization";
@@ -16,7 +18,15 @@ export function OPTIONS(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const parsed = bodySchema.safeParse(await request.json().catch(() => ({})));
+  let body: unknown;
+  try {
+    body = await readGenerationJson(request);
+  } catch (error) {
+    const response = generationErrorResponse(error, "Could not read the generation request.", { ok: false });
+    return withMobileCors(request, response);
+  }
+
+  const parsed = bodySchema.safeParse(body);
 
   if (!parsed.success) {
     return withMobileCors(
@@ -35,19 +45,13 @@ export async function POST(request: Request) {
   });
 
   if (!result.ok) {
-    const status =
-      result.code === "NO_STORIES"
-        ? 404
-        : result.code === "INVALID_HSK"
-          ? 400
-          : 503;
-    return withMobileCors(
-      request,
-      NextResponse.json(
-        { ok: false, error: result.error, code: result.code },
-        { status },
-      ),
+    const status = result.status ?? (result.code === "NO_STORIES" ? 404 : result.code === "INVALID_HSK" ? 400 : 503);
+    const response = generationErrorResponse(
+      new AiGenerationError(status, result.error, result.resetAt),
+      result.error,
+      { ok: false, code: result.code },
     );
+    return withMobileCors(request, response);
   }
 
   return withMobileCors(
