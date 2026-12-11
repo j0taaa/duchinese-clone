@@ -2,8 +2,8 @@ import "server-only";
 
 import { AiGenerationError, aiGenerationTimeout } from "@/lib/ai-generation-error";
 import { refundFailedGeneration, sweepExpiredGenerationDebits } from "@/lib/ai-generation-lease";
-import { createGenerationSpend, OPENROUTER_COMPLETION_LIMITS, type GenerationSpend } from "@/lib/ai-spend";
-import { getAiTier, getAiTierOptions, getModelTokenRates } from "@/lib/ai-tiers";
+import { createGenerationSpend, type GenerationSpend } from "@/lib/ai-spend";
+import { getAiTier, getAiTierOptions, getModelCompletionLimit, getModelTokenRates } from "@/lib/ai-tiers";
 import { applyCoinChange, getCoinBalance } from "@/lib/coins";
 import type { AiTier } from "@/lib/generated/prisma/enums";
 import { requireOpenRouterApiKey } from "@/lib/openrouter-config";
@@ -195,7 +195,7 @@ export async function withAiGeneration<T>(
             rates: getModelTokenRates(model),
             // Reserve for a new lesson prompt with its schema and framing, without revision text.
             promptTokens: 8_192,
-            maxCompletionTokens: OPENROUTER_COMPLETION_LIMITS[action === "series" ? "series" : "lesson"],
+            maxCompletionTokens: getModelCompletionLimit(model, tier, action === "series" ? "series" : "lesson", true),
           }, process.env.AI_COIN_BUDGET_USD)
         : null,
       freeTransportRetriesRemaining: 1,

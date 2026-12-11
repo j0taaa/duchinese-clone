@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import type { LessonLength } from "@/lib/story-length-standards";
 import { STORY_ACTIVITY_WINDOW_MS } from "@/lib/story-activity";
 import { publicStoryVisibilities, visibleStoriesWhere } from "@/lib/story-visibility";
-import { syncStoryHanziIndex } from "@/lib/story-hanzi-index";
+import { extractIndexedTerms, replaceStoryHanziTerms, syncStoryHanziIndex } from "@/lib/story-hanzi-index";
 import { getStoryEmojiTitle } from "@/lib/story-labels";
 import { getSeedSeriesStorySlugs, getSeriesBySlug, getSeriesForStory, hydrateSeries } from "@/lib/series";
 import { seedStories } from "@/lib/seed-stories";
@@ -728,6 +728,8 @@ export async function createGeneratedStory(input: {
   lessonLength?: LessonLength | null;
   generationRequestId: string;
 }) {
+  const terms = extractIndexedTerms(input);
+
   return prisma.$transaction(async (tx) => {
     const story = await tx.story.create({
       data: {
@@ -755,11 +757,7 @@ export async function createGeneratedStory(input: {
       data: { storyId: story.id },
     });
 
-    await syncStoryHanziIndex(tx, story.id, {
-      title: story.title,
-      hanziText: story.hanziText,
-      sections: input.sections,
-    });
+    await replaceStoryHanziTerms(tx, story.id, terms);
 
     await completeGenerationLease(tx, input.generationRequestId, input.userId);
     return mapStory(story);
@@ -784,12 +782,14 @@ export async function createGeneratedSeries(input: {
   lessonLength: LessonLength;
   generationRequestId: string;
 }) {
+  // Tokenization is synchronous and can use the entire database transaction timeout.
+  const indexedEpisodes = input.episodes.map((episode) => ({ episode, terms: extractIndexedTerms(episode) }));
+
   return prisma.$transaction(async (tx) => {
     const mapped: AppStory[] = [];
     const stamp = Date.now().toString().slice(-7);
 
-    for (let index = 0; index < input.episodes.length; index += 1) {
-      const episode = input.episodes[index]!;
+    for (const [index, { episode, terms }] of indexedEpisodes.entries()) {
       const baseSlug =
         slugify(episode.titleTranslation) ||
         slugify(episode.title) ||
@@ -829,11 +829,7 @@ export async function createGeneratedSeries(input: {
         },
       });
 
-      await syncStoryHanziIndex(tx, row.id, {
-        title: row.title,
-        hanziText: row.hanziText,
-        sections: storySectionsSchema.parse(row.sections),
-      });
+      await replaceStoryHanziTerms(tx, row.id, terms);
 
       mapped.push(mapStory(row));
     }
@@ -871,6 +867,7 @@ export async function appendGeneratedSeriesEpisode(input: {
   generationRequestId: string;
 }): Promise<AppStory> {
   const ep = input.episode;
+  const terms = extractIndexedTerms(ep);
 
   return prisma.$transaction(async (tx) => {
     // Assign the episode number and insert it under the same series lock.
@@ -922,11 +919,7 @@ export async function appendGeneratedSeriesEpisode(input: {
       data: { storyId: row.id },
     });
 
-    await syncStoryHanziIndex(tx, row.id, {
-      title: row.title,
-      hanziText: row.hanziText,
-      sections: storySectionsSchema.parse(row.sections),
-    });
+    await replaceStoryHanziTerms(tx, row.id, terms);
 
     await completeGenerationLease(tx, input.generationRequestId, input.userId);
     return mapStory(row);

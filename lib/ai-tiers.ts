@@ -2,7 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 
-import type { ModelTokenRates } from "@/lib/ai-spend";
+import { OPENROUTER_COMPLETION_LIMITS, type ModelTokenRates } from "@/lib/ai-spend";
 import { DEFAULT_OPENROUTER_MODEL } from "@/lib/openrouter-config";
 import type { AiTierOption } from "@/shared/ai-tiers";
 
@@ -41,6 +41,22 @@ export function getModelTokenRates(model: string) {
   return Object.hasOwn(modelTokenRates, model) ? modelTokenRates[model] : undefined;
 }
 
+const freeCompletionLimits = { lesson: 10_000, series: 24_000, premise: 2_000 };
+const opusInitialCompletionLimits = { lesson: 8_000, series: 20_000, premise: 380 };
+
+export function getModelCompletionLimit(
+  model: string,
+  tier: AiTierOption["id"],
+  kind: keyof typeof OPENROUTER_COMPLETION_LIMITS,
+  requiredLesson: boolean,
+) {
+  if (tier === "free") return freeCompletionLimits[kind];
+  // The initial Opus lesson needs headroom for mandatory reasoning.
+  // Keep optional revisions at the paid allowance to fit the spend check.
+  if (model === tiers.premium.model && requiredLesson) return opusInitialCompletionLimits[kind];
+  return OPENROUTER_COMPLETION_LIMITS[kind];
+}
+
 export function getModelPlanningInstruction(model: string) {
   return model === tiers.premium.model ? " Keep internal planning brief and return the JSON directly." : "";
 }
@@ -50,7 +66,7 @@ export function getModelControls(model: string, isFree: boolean, temperature: nu
   // Opus 5.5 endpoints reject custom sampling temperatures.
   if (model !== tiers.premium.model) controls.temperature = temperature;
 
-  if (isFree) {
+  if (isFree || model === tiers.premium.model) {
     controls.reasoning = { effort: "low" };
   } else if (model === tiers.standard.model) {
     // Qwen enables optional reasoning by default.

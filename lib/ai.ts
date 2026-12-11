@@ -10,6 +10,7 @@ import {
   recordGenerationSpend,
 } from "@/lib/ai-spend";
 import {
+  getModelCompletionLimit,
   getModelControls,
   getModelPlanningInstruction,
   getModelTokenRates,
@@ -260,9 +261,6 @@ function buildGradedLessonSystemPrompt(
   return `You create polished graded Chinese ${subject} for learners. Return ONLY valid JSON. Pinyin must align section-by-section with the Chinese text. Use tone marks rather than tone numbers. Avoid foreign names when possible; use Chinese transliterations only when a recognizable foreign title or name is clearly required by the scenario described in the user message.${buildLessonFormatSystemClause(lessonTextFormat)} When the user asks for longer text or more sections, keep the same format — never switch genre to hit a length target.`;
 }
 
-// Muse Ember requires reasoning and shares its token allowance with the answer.
-const FREE_COMPLETION_LIMITS = { lesson: 10_000, series: 24_000, premise: 2_000 };
-
 const MAX_PAID_REVISIONS = 5;
 const MAX_PAID_TRANSPORT_RETRIES = 2;
 
@@ -322,7 +320,6 @@ async function callOpenRouter(
 ): Promise<string> {
   const { model, schemaName, schema, completionKind, temperature, messages } = options;
   const isFree = generation.tier === "free";
-  const maxTokens = (isFree ? FREE_COMPLETION_LIMITS : OPENROUTER_COMPLETION_LIMITS)[completionKind];
   const jsonSchema = z.toJSONSchema(schema, { target: "draft-7" });
   delete jsonSchema.$schema;
   let retries = 0;
@@ -330,6 +327,9 @@ async function callOpenRouter(
 
   for (;;) {
     checkDeadline(generation);
+    const maxTokens = getModelCompletionLimit(
+      model, generation.tier, completionKind, options.purpose === "lesson" && firstAttempt,
+    );
     const structured = !options.allowUnstructuredIdea || !generation.modelsWithoutStructuredOutput.has(model);
     const body = JSON.stringify({
       model,
