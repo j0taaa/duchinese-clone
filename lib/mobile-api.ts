@@ -26,7 +26,7 @@ export function withMobileCors(request: Request, response: NextResponse) {
 export function mobileJson(
   request: Request,
   body: unknown,
-  init?: ConstructorParameters<typeof NextResponse.json>[1],
+  init?: ResponseInit,
 ) {
   return withMobileCors(request, NextResponse.json(body, init));
 }

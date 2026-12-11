@@ -1,8 +1,10 @@
 "use client";
 
-import { Search } from "lucide-react";
+import { ArrowRight, Search, SearchX } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import { EmptyState, FilterPills, PageContainer, PageHeader, SectionHeader } from "@/components/page";
 import { SeriesCard } from "@/components/series-card";
 import { StoryCard } from "@/components/story-card";
 import { partitionStoriesIntoSeriesAndStandalone, type AppSeries } from "@/lib/series";
@@ -76,114 +78,161 @@ export function LibraryScreen({
   const starterStories = filteredStories.filter((story) => story.isSeeded);
   const communityStories = filteredStories.filter((story) => !story.isSeeded);
 
+  const filterPillOptions = filterOptions.map((option) => ({
+    value: option,
+    label: option === "all" ? "All levels" : getHskLabel(option),
+  }));
+  const nothingMatches =
+    !filteredSeries.length && !filteredStories.length && !showLatestUserSection;
+
   return (
-    <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-5 px-4 py-4 sm:gap-6 sm:px-5 sm:py-6 xl:px-6">
-      <section className="rounded-[24px] border border-white/80 bg-[linear-gradient(180deg,rgba(255,255,255,0.96),rgba(251,247,243,0.94))] p-4 shadow-[0_20px_60px_-50px_rgba(92,46,24,0.35)] backdrop-blur sm:p-5">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-          <div className="min-w-0 flex-1">
-            <div className="mb-2 flex items-center gap-2 px-1">
-              <span className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-[#b07f72]">
-                Browse Library
-              </span>
-              <span className="hidden h-px flex-1 bg-[#ead9cf] sm:block" />
-            </div>
-
-            <label className="relative block">
-              <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-[#9e918a]" />
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search titles, summaries, and excerpts…"
-                className="h-11 w-full rounded-2xl border border-[#e7d8cf] bg-white pl-11 pr-4 text-sm text-[#241815] outline-none transition-[border-color,box-shadow,background-color] placeholder:text-[#a2958e] focus:border-[#d8b1a6] focus:bg-[#fffdfa] focus:shadow-[0_0_0_4px_rgba(234,78,71,0.08)]"
-              />
-            </label>
-          </div>
-
-          <div className="rounded-2xl border border-[#ede0d6] bg-white/80 p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] lg:max-w-[38rem]">
-            <div className="-mx-0.5 flex gap-1.5 overflow-x-auto px-0.5 pb-0.5 sm:flex-wrap sm:overflow-visible">
-              {filterOptions.map((option) => {
-                const active = filter === option;
-
-                return (
-                  <button
-                    key={option}
-                    type="button"
-                    onClick={() => setFilter(option)}
-                    className={[
-                      "shrink-0 rounded-xl px-3.5 py-2 text-xs font-medium transition-all",
-                      active
-                        ? "bg-[#ea4e47] text-white shadow-[0_12px_24px_-18px_rgba(234,78,71,0.9)]"
-                        : "bg-transparent text-[#5a4d47] hover:bg-[#f8f1eb]",
-                    ].join(" ")}
-                  >
-                    {option === "all" ? "All levels" : getHskLabel(option)}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {showLatestUserSection ? (
-        <div className="space-y-8 sm:space-y-10">
-          {filteredLatestUserSeries.length ? (
-            <SeriesSection
-              title="Your latest series"
-              description="Multi-part lessons you generated, shown as one collection each."
-              series={filteredLatestUserSeries}
-              readStoryIds={readStoryIds}
-              storyViewCounts={storyViewCounts}
-            />
-          ) : null}
-          {filteredLatestStandalone.length ? (
-            <LibrarySection
-              title={
-                filteredLatestUserSeries.length
-                  ? "Your latest single lessons"
-                  : "Your latest stories"
-              }
-              description={
-                filteredLatestUserSeries.length
-                  ? "Stand-alone generations not grouped into a series above."
-                  : "Freshly generated lessons attached to your account."
-              }
-              stories={filteredLatestStandalone}
-              readStoryIds={readStoryIds}
-              storyViewCounts={storyViewCounts}
-            />
-          ) : null}
-        </div>
-      ) : null}
-
-      {filteredSeries.length ? (
-        <SeriesSection
-          title="Series"
-          description="Collections of lessons around the same subject."
-          series={filteredSeries}
-          readStoryIds={readStoryIds}
-          storyViewCounts={storyViewCounts}
-        />
-      ) : null}
-
-      <LibrarySection
-        title="Starter library"
-        description="Bundled public lessons ready to read without signing in."
-        stories={starterStories}
-        readStoryIds={readStoryIds}
-        storyViewCounts={storyViewCounts}
+    <PageContainer>
+      <PageHeader
+        eyebrow={<span className="font-reading">读 · Read</span>}
+        title="Library"
+        description="Graded stories with tap-to-define words, pinyin, and translations. Pick a level and start reading."
       />
 
-      {communityStories.length ? (
-        <LibrarySection
-          title="Public community stories"
-          description="User-generated lessons that have been published."
-          stories={communityStories}
-          readStoryIds={readStoryIds}
-          storyViewCounts={storyViewCounts}
-        />
-      ) : null}
-    </div>
+      <div className="sticky top-14 z-30 -mx-4 mb-8 border-b border-border/60 bg-background/85 px-4 py-3 backdrop-blur-xl sm:-mx-6 sm:px-6 md:top-16">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <label className="relative block lg:w-80">
+            <span className="sr-only">Search the library</span>
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search stories…"
+              className="h-10 w-full rounded-full border border-input bg-surface pl-10 pr-4 text-sm outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-ring focus:ring-4 focus:ring-ring/20"
+            />
+          </label>
+          <FilterPills
+            label="HSK level"
+            options={filterPillOptions}
+            value={filter}
+            onChange={setFilter}
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-12 pb-16">
+        {showLatestUserSection ? (
+          <>
+            {filteredLatestUserSeries.length ? (
+              <SeriesSection
+                title="Your series"
+                description="Multi-part lessons you generated."
+                series={filteredLatestUserSeries}
+                readStoryIds={readStoryIds}
+                storyViewCounts={storyViewCounts}
+              />
+            ) : null}
+            {filteredLatestStandalone.length ? (
+              <LibrarySection
+                title="Your latest stories"
+                description="Fresh lessons generated on your account."
+                stories={filteredLatestStandalone}
+                readStoryIds={readStoryIds}
+                storyViewCounts={storyViewCounts}
+                action={
+                  <Link
+                    href="/my-library"
+                    prefetch={false}
+                    className="inline-flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground"
+                  >
+                    See all <ArrowRight className="size-4" />
+                  </Link>
+                }
+              />
+            ) : null}
+          </>
+        ) : null}
+
+        {filteredSeries.length ? (
+          <SeriesSection
+            title="Series"
+            description="Short collections that follow the same characters and theme."
+            series={filteredSeries}
+            readStoryIds={readStoryIds}
+            storyViewCounts={storyViewCounts}
+          />
+        ) : null}
+
+        {starterStories.length ? (
+          <LibrarySection
+            title="Starter stories"
+            description="Free to read, no account needed."
+            stories={starterStories}
+            readStoryIds={readStoryIds}
+            storyViewCounts={storyViewCounts}
+          />
+        ) : null}
+
+        {communityStories.length ? (
+          <LibrarySection
+            title="From the community"
+            description="Lessons other readers generated and chose to publish."
+            stories={communityStories}
+            readStoryIds={readStoryIds}
+            storyViewCounts={storyViewCounts}
+          />
+        ) : null}
+
+        {nothingMatches ? (
+          <EmptyState
+            icon={<SearchX />}
+            title="Nothing matches"
+            description="Try a different search or level."
+            action={
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  setFilter("all");
+                }}
+                className="text-sm font-medium text-primary hover:underline"
+              >
+                Clear filters
+              </button>
+            }
+          />
+        ) : null}
+
+        {!signedIn ? (
+          <section className="relative overflow-hidden rounded-3xl border border-border bg-card p-6 shadow-card sm:p-10">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-4 -top-10 select-none font-reading text-[12rem] font-bold leading-none text-primary/[0.07]"
+            >
+              写
+            </span>
+            <div className="relative max-w-xl space-y-3">
+              <h2 className="text-2xl font-semibold tracking-tight">Stories written for your level</h2>
+              <p className="text-muted-foreground">
+                Create a free account to track the words you know, get vocabulary-aware picks in
+                Infinite mode, and generate your own lessons and series with AI.
+              </p>
+              <div className="flex flex-wrap gap-2 pt-2">
+                <Link
+                  href="/sign-up"
+                  prefetch={false}
+                  className="inline-flex h-10 items-center rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
+                >
+                  Create free account
+                </Link>
+                <Link
+                  href="/sign-in"
+                  prefetch={false}
+                  className="inline-flex h-10 items-center rounded-full border border-border px-5 text-sm font-medium transition-colors hover:bg-muted"
+                >
+                  Sign in
+                </Link>
+              </div>
+            </div>
+          </section>
+        ) : null}
+      </div>
+    </PageContainer>
   );
 }
 
@@ -200,25 +249,21 @@ function SeriesSection({
   readStoryIds: string[];
   storyViewCounts?: Map<string, number>;
 }) {
+  const readSet = new Set(readStoryIds);
   return (
-    <section className="space-y-3">
-      <div className="space-y-1">
-        <h2 className="text-lg font-semibold tracking-tight text-[#271d18] sm:text-xl">
-          {title}
-        </h2>
-        <p className="text-xs leading-5 text-[#6d615b]">{description}</p>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+    <section>
+      <SectionHeader title={title} description={description} />
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {series.map((entry) => {
           const totalViews = entry.stories.reduce(
             (sum, story) => sum + (storyViewCounts?.get(story.id) ?? 0),
-            0
+            0,
           );
           return (
             <SeriesCard
               key={entry.slug}
               series={entry}
-              readCount={entry.stories.filter((story) => readStoryIds.includes(story.id)).length}
+              readCount={entry.stories.filter((story) => readSet.has(story.id)).length}
               totalViews={totalViews}
             />
           );
@@ -234,37 +279,29 @@ function LibrarySection({
   stories,
   readStoryIds,
   storyViewCounts,
+  action,
 }: {
   title: string;
   description: string;
   stories: AppStory[];
   readStoryIds: string[];
   storyViewCounts?: Map<string, number>;
+  action?: React.ReactNode;
 }) {
+  const readSet = new Set(readStoryIds);
   return (
-    <section className="space-y-3">
-      <div className="space-y-1">
-        <h2 className="text-lg font-semibold tracking-tight text-[#271d18] sm:text-xl">
-          {title}
-        </h2>
-        <p className="text-xs leading-5 text-[#6d615b]">{description}</p>
+    <section>
+      <SectionHeader title={title} description={description} action={action} />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {stories.map((story) => (
+          <StoryCard
+            key={story.id}
+            story={story}
+            isRead={readSet.has(story.id)}
+            viewCount={storyViewCounts?.get(story.id)}
+          />
+        ))}
       </div>
-      {stories.length ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {stories.map((story) => (
-            <StoryCard
-              key={story.id}
-              story={story}
-              isRead={readStoryIds.includes(story.id)}
-              viewCount={storyViewCounts?.get(story.id)}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="rounded-[20px] border border-dashed border-[#e0d3ca] bg-white/70 px-4 py-6 text-xs text-[#72655e] sm:rounded-[24px] sm:px-5 sm:py-8">
-          No stories match this filter yet.
-        </div>
-      )}
     </section>
   );
 }

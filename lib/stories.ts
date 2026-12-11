@@ -90,20 +90,20 @@ export const storyLevelMeta: Record<
 > = {
   beginner: {
     label: "Beginner",
-    dotClass: "bg-[#f08b7d]",
-    chipClass: "border-[#ffd4ce] bg-[#fff3f1] text-[#b4493e]",
+    dotClass: "bg-hsk-1",
+    chipClass: "border-hsk-1/25 bg-hsk-1/10 text-hsk-1",
     hsk: "HSK1",
   },
   elementary: {
     label: "Elementary",
-    dotClass: "bg-[#79c7b2]",
-    chipClass: "border-[#d7f3ea] bg-[#f3fcf8] text-[#2a8a73]",
+    dotClass: "bg-hsk-3",
+    chipClass: "border-hsk-3/25 bg-hsk-3/10 text-hsk-3",
     hsk: "HSK2",
   },
   intermediate: {
     label: "Intermediate",
-    dotClass: "bg-[#699ed5]",
-    chipClass: "border-[#d7e7fb] bg-[#f4f8fe] text-[#4777a8]",
+    dotClass: "bg-hsk-5",
+    chipClass: "border-hsk-5/25 bg-hsk-5/10 text-hsk-5",
     hsk: "HSK3",
   },
 };
@@ -114,33 +114,33 @@ export const hskLevelMeta: Record<
 > = {
   "1": {
     label: "HSK 1",
-    dotClass: "bg-[#f08b7d]",
-    chipClass: "border-[#ffd4ce] bg-[#fff3f1] text-[#b4493e]",
+    dotClass: "bg-hsk-1",
+    chipClass: "border-hsk-1/25 bg-hsk-1/10 text-hsk-1",
   },
   "2": {
     label: "HSK 2",
-    dotClass: "bg-[#f3b26e]",
-    chipClass: "border-[#ffe2bf] bg-[#fff8ef] text-[#ba7431]",
+    dotClass: "bg-hsk-2",
+    chipClass: "border-hsk-2/25 bg-hsk-2/10 text-hsk-2",
   },
   "3": {
     label: "HSK 3",
-    dotClass: "bg-[#79c7b2]",
-    chipClass: "border-[#d7f3ea] bg-[#f3fcf8] text-[#2a8a73]",
+    dotClass: "bg-hsk-3",
+    chipClass: "border-hsk-3/25 bg-hsk-3/10 text-hsk-3",
   },
   "4": {
     label: "HSK 4",
-    dotClass: "bg-[#6cb9d6]",
-    chipClass: "border-[#d8eef5] bg-[#f2fbfe] text-[#287796]",
+    dotClass: "bg-hsk-4",
+    chipClass: "border-hsk-4/25 bg-hsk-4/10 text-hsk-4",
   },
   "5": {
     label: "HSK 5",
-    dotClass: "bg-[#699ed5]",
-    chipClass: "border-[#d7e7fb] bg-[#f4f8fe] text-[#4777a8]",
+    dotClass: "bg-hsk-5",
+    chipClass: "border-hsk-5/25 bg-hsk-5/10 text-hsk-5",
   },
   "6": {
     label: "HSK 6",
-    dotClass: "bg-[#9387d9]",
-    chipClass: "border-[#e2defc] bg-[#f7f5ff] text-[#5f55a7]",
+    dotClass: "bg-hsk-6",
+    chipClass: "border-hsk-6/25 bg-hsk-6/10 text-hsk-6",
   },
 };
 
