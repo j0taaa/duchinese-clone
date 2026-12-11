@@ -41,6 +41,24 @@ export function getModelTokenRates(model: string) {
   return Object.hasOwn(modelTokenRates, model) ? modelTokenRates[model] : undefined;
 }
 
+export function getModelPlanningInstruction(model: string) {
+  return model === tiers.premium.model ? " Keep internal planning brief and return the JSON directly." : "";
+}
+
+export function getModelControls(model: string, isFree: boolean, temperature: number) {
+  const controls: { temperature?: number; reasoning?: { effort: "low" } | { enabled: false } } = {};
+  // Opus 5.5 endpoints reject custom sampling temperatures.
+  if (model !== tiers.premium.model) controls.temperature = temperature;
+
+  if (isFree) {
+    controls.reasoning = { effort: "low" };
+  } else if (model === tiers.standard.model) {
+    // Qwen enables optional reasoning by default.
+    controls.reasoning = { enabled: false };
+  }
+  return controls;
+}
+
 export function getAiTier(tier: AiTierOption["id"]) {
   const config = tiers[tier];
   const override = process.env[`AI_MODEL_${tier.toUpperCase()}`]?.trim();

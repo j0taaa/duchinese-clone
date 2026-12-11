@@ -9,7 +9,11 @@ import {
   OPENROUTER_COMPLETION_LIMITS,
   recordGenerationSpend,
 } from "@/lib/ai-spend";
-import { getModelTokenRates } from "@/lib/ai-tiers";
+import {
+  getModelControls,
+  getModelPlanningInstruction,
+  getModelTokenRates,
+} from "@/lib/ai-tiers";
 import {
   getOpenRouterAppHeaders,
   getOpenRouterChatUrl,
@@ -256,21 +260,40 @@ function buildGradedLessonSystemPrompt(
   return `You create polished graded Chinese ${subject} for learners. Return ONLY valid JSON. Pinyin must align section-by-section with the Chinese text. Use tone marks rather than tone numbers. Avoid foreign names when possible; use Chinese transliterations only when a recognizable foreign title or name is clearly required by the scenario described in the user message.${buildLessonFormatSystemClause(lessonTextFormat)} When the user asks for longer text or more sections, keep the same format — never switch genre to hit a length target.`;
 }
 
+// Muse Ember requires reasoning and shares its token allowance with the answer.
+const FREE_COMPLETION_LIMITS = { lesson: 10_000, series: 24_000, premise: 2_000 };
+
 const MAX_PAID_REVISIONS = 5;
 const MAX_PAID_TRANSPORT_RETRIES = 2;
+
+const openRouterErrorSchema = z.object({
+  code: z.number().optional().catch(undefined),
+  message: z.string().optional(),
+});
 
 const openRouterResponseSchema = z.object({
   id: z.string().optional(),
   model: z.string().optional(),
   choices: z.unknown(),
-  error: z.object({ code: z.number().optional(), message: z.string().optional() }).optional(),
+  error: openRouterErrorSchema.nullish(),
 });
 
 const openRouterChoicesSchema = z.array(z.object({
-    message: z.object({
-      content: z.union([z.string(), z.array(z.object({ text: z.string().optional() }))]).nullish(),
-    }).optional(),
-  }));
+  finish_reason: z.string().nullish(),
+  error: openRouterErrorSchema.nullish(),
+  message: z.object({
+    content: z.union([z.string(), z.array(z.object({ text: z.string().optional() }))]).nullish(),
+  }).nullish(),
+}));
+
+function hasCompleteJson(text: string) {
+  try {
+    JSON.parse(extractJson(text));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function checkDeadline(generation: AiGeneration) {
   if (generation.signal.aborted) throw aiGenerationTimeout();
@@ -292,12 +315,14 @@ async function callOpenRouter(
     allowUnstructuredIdea?: boolean;
     schemaName: string;
     schema: z.ZodType;
-    maxTokens: number;
+    completionKind: keyof typeof OPENROUTER_COMPLETION_LIMITS;
     temperature: number;
     messages: { role: "system" | "user"; content: string }[];
   },
 ): Promise<string> {
-  const { model, schemaName, schema, maxTokens, temperature, messages } = options;
+  const { model, schemaName, schema, completionKind, temperature, messages } = options;
+  const isFree = generation.tier === "free";
+  const maxTokens = (isFree ? FREE_COMPLETION_LIMITS : OPENROUTER_COMPLETION_LIMITS)[completionKind];
   const jsonSchema = z.toJSONSchema(schema, { target: "draft-7" });
   delete jsonSchema.$schema;
   let retries = 0;
@@ -308,7 +333,7 @@ async function callOpenRouter(
     const structured = !options.allowUnstructuredIdea || !generation.modelsWithoutStructuredOutput.has(model);
     const body = JSON.stringify({
       model,
-      temperature,
+      ...getModelControls(model, isFree, temperature),
       max_tokens: maxTokens,
       messages,
       usage: { include: true },
@@ -376,21 +401,30 @@ async function callOpenRouter(
     }
 
     checkDeadline(generation);
-    const errorStatus = status === 200 ? result?.error?.code : status;
-    const errorMessage = result?.error?.message ?? "";
+    const choices = openRouterChoicesSchema.safeParse(result?.choices);
+    const choice = choices.data?.[0];
+    const providerError = result?.error ?? choice?.error;
+    const failedCompletion = choice?.finish_reason === "error";
+    const errorStatus = status === 200 ? (providerError?.code ?? (failedCompletion ? 502 : undefined)) : status;
+    const errorMessage = providerError?.message ?? "";
     if (options.allowUnstructuredIdea && structured && (errorStatus === 400 || errorStatus === 404 || errorStatus === 422) &&
         /response[ _-]?format|json[ _-]?schema|structured[ _-]?outputs?|no endpoints .*requested parameters/i.test(errorMessage)) {
       generation.modelsWithoutStructuredOutput.add(model);
       continue;
     }
 
-    const transient = status === undefined || errorStatus === 429 ||
+    const content = choice?.message?.content;
+    const text = typeof content === "string" ? content : content?.map((part) => part.text ?? "").join("") ?? "";
+    const truncated = status === 200 && !providerError &&
+      choice?.finish_reason === "length" && !hasCompleteJson(text);
+
+    const retryable = truncated || status === undefined || errorStatus === 429 ||
       (errorStatus !== undefined && errorStatus >= 500 && errorStatus < 600);
-    const hasRetry = generation.tier === "free"
+    const hasRetry = isFree
       ? generation.freeTransportRetriesRemaining > 0
       : retries < MAX_PAID_TRANSPORT_RETRIES;
-    if (transient && hasRetry) {
-      if (generation.tier === "free") generation.freeTransportRetriesRemaining -= 1;
+    if (retryable && hasRetry) {
+      if (isFree) generation.freeTransportRetriesRemaining -= 1;
       const delay = Math.min(250 * 2 ** retries, 1_000);
       retries += 1;
       try {
@@ -401,11 +435,11 @@ async function callOpenRouter(
       }
       continue;
     }
-    if (status !== 200 || result?.error) throw modelUnavailable();
-
-    const choices = openRouterChoicesSchema.safeParse(result?.choices);
-    const content = choices.data?.[0]?.message?.content;
-    return typeof content === "string" ? content : content?.map((part) => part.text ?? "").join("") ?? "";
+    if (truncated) {
+      throw new AiGenerationError(502, "The AI provider reached its output token limit before returning a complete response. Please try again.");
+    }
+    if (status !== 200 || providerError || failedCompletion) throw modelUnavailable();
+    return text;
   }
 }
 
@@ -423,10 +457,13 @@ async function fetchLessonPayload<T>(
     purpose,
     schemaName: kind === "story" ? "graded_lesson" : "graded_series",
     schema,
-    maxTokens: OPENROUTER_COMPLETION_LIMITS[kind === "story" ? "lesson" : "series"],
+    completionKind: kind === "story" ? "lesson" : "series",
     temperature: 0.8,
     messages: [
-      { role: "system", content: buildGradedLessonSystemPrompt(kind, lessonTextFormat) },
+      {
+        role: "system",
+        content: buildGradedLessonSystemPrompt(kind, lessonTextFormat) + getModelPlanningInstruction(generation.model),
+      },
       { role: "user", content: userContent },
     ],
   });
@@ -618,7 +655,7 @@ export async function generateStoryIdeaWithModel(generation: AiGeneration, input
     schemaName: "lesson_idea",
     schema: ideaOutputSchema,
     temperature: 0.85,
-    maxTokens: OPENROUTER_COMPLETION_LIMITS.premise,
+    completionKind: "premise",
     messages: [
       {
         role: "system",
