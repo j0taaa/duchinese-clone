@@ -7,7 +7,6 @@ import {
   getOpenRouterAppHeaders,
   getOpenRouterChatUrl,
   getOpenRouterIdeaModel,
-  getOpenRouterModel,
 } from "@/lib/openrouter-config";
 import { prisma } from "@/lib/prisma";
 import {
@@ -80,7 +79,7 @@ const storyIdeaResponseSchema = z.discriminatedUnion("kind", [
 
 type StoryIdeaCallResult =
   | { status: "idea"; text: string }
-  | { status: "new_words" | "invalid" };
+  | { status: "new_words" };
 
 function getHskBrief(hskLevel: HskLevel) {
   if (hskLevel === "6") {
@@ -283,6 +282,7 @@ async function callOpenRouter(
   generation: AiGeneration,
   options: {
     model: string;
+    allowUnstructuredIdea?: boolean;
     schemaName: string;
     schema: z.ZodType;
     maxTokens: number;
@@ -297,7 +297,7 @@ async function callOpenRouter(
 
   for (;;) {
     checkDeadline(generation);
-    const structured = !generation.modelsWithoutStructuredOutput.has(model);
+    const structured = !options.allowUnstructuredIdea || !generation.modelsWithoutStructuredOutput.has(model);
     const body = JSON.stringify({
       model,
       temperature,
@@ -354,7 +354,7 @@ async function callOpenRouter(
     checkDeadline(generation);
     const errorStatus = status === 200 ? result?.error?.code : status;
     const errorMessage = result?.error?.message ?? "";
-    if (structured && (errorStatus === 400 || errorStatus === 404 || errorStatus === 422) &&
+    if (options.allowUnstructuredIdea && structured && (errorStatus === 400 || errorStatus === 404 || errorStatus === 422) &&
         /response[ _-]?format|json[ _-]?schema|structured[ _-]?outputs?|no endpoints .*requested parameters/i.test(errorMessage)) {
       generation.modelsWithoutStructuredOutput.add(model);
       continue;
@@ -390,7 +390,7 @@ async function fetchLessonPayload<T>(
   normalize: (raw: unknown) => unknown,
 ): Promise<T> {
   const rawText = await callOpenRouter(generation, {
-    model: getOpenRouterModel(),
+    model: generation.model,
     schemaName: kind === "story" ? "graded_lesson" : "graded_series",
     schema,
     maxTokens: kind === "story" ? 4_000 : 12_000,
@@ -564,8 +564,10 @@ export async function generateStoryIdeaWithModel(generation: AiGeneration, input
     ? input.seedWords.join(", ")
     : "(no seed list — invent a fresh everyday premise)";
 
+  const model = generation.tier === "free" ? generation.model : getOpenRouterIdeaModel();
   const content = await callOpenRouter(generation, {
-    model: getOpenRouterIdeaModel(),
+    model,
+    allowUnstructuredIdea: generation.tier !== "free" && model !== generation.model,
     schemaName: "lesson_idea",
     schema: ideaOutputSchema,
     temperature: 0.85,
@@ -595,14 +597,14 @@ Rules:
   try {
     parsedJson = JSON.parse(extractJson(content));
   } catch {
-    return { status: "invalid" };
+    throw new AiGenerationError(502, "The AI provider returned an invalid story idea. Please try again.");
   }
 
   const normalized = normalizeStoryIdeaJson(parsedJson);
   const checked = storyIdeaResponseSchema.safeParse(normalized);
 
   if (!checked.success) {
-    return { status: "invalid" };
+    throw new AiGenerationError(502, "The AI provider returned an invalid story idea. Please try again.");
   }
 
   if (checked.data.kind === "new_words") {

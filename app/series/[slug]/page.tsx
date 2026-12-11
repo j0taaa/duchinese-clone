@@ -9,6 +9,7 @@ import { PageContainer, PageHeader, SectionHeader } from "@/components/page";
 import { SeriesAppendNextEpisode } from "@/components/series-append-next-episode";
 import { SeriesEpisodesList } from "@/components/series-episodes-list";
 import { StoryCover } from "@/components/story-cover";
+import { getGenerationOptions } from "@/lib/ai-quota";
 import { getServerSession } from "@/lib/session";
 import { getSharedSeriesAuthor } from "@/lib/series";
 import { getAccessibleSeriesBySlug, listReadStoryIdsForUser } from "@/lib/story-service";
@@ -64,6 +65,7 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
     Boolean(ownerId) &&
     ownerId === session?.user.id &&
     series.stories.every((story) => story.authorUserId === ownerId && !story.isSeeded);
+  const generationOptions = isSeriesOwner && ownerId ? await getGenerationOptions(ownerId) : null;
 
   return (
     <main className="flex-1">
@@ -157,7 +159,7 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
               nextStoryId={firstUnread?.id}
               viewCounts={viewCounts}
             />
-            {isSeriesOwner ? <SeriesAppendNextEpisode seriesSlug={slug} /> : null}
+            {generationOptions ? <SeriesAppendNextEpisode seriesSlug={slug} generationOptions={generationOptions} /> : null}
           </section>
         </div>
       </PageContainer>

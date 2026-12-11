@@ -1,8 +1,13 @@
 import "server-only";
 
 import { AiGenerationError, aiGenerationTimeout } from "@/lib/ai-generation-error";
+import { getAiTier, getAiTierOptions } from "@/lib/ai-tiers";
+import { applyCoinChange, getCoinBalance } from "@/lib/coins";
+import type { AiTier } from "@/lib/generated/prisma/enums";
 import { requireOpenRouterApiKey } from "@/lib/openrouter-config";
 import { prisma } from "@/lib/prisma";
+
+import type { GenerationAction, GenerationOptions } from "@/shared/ai-tiers";
 
 const QUOTA_LOCK = 1_872_400_101;
 const LEASE_GRACE_MS = 30_000;
@@ -11,13 +16,10 @@ export type AiGeneration = {
   id: string;
   userId: string;
   apiKey: string;
+  tier: AiTier;
+  model: string;
   signal: AbortSignal;
   modelsWithoutStructuredOutput: Set<string>;
-};
-
-export type AiQuota = {
-  remaining: number;
-  userLimit: number;
 };
 
 function readLimit(value: string | undefined, fallback: number, max = Number.MAX_SAFE_INTEGER) {
@@ -36,17 +38,17 @@ function dailyWindow(now: Date) {
 
 async function readDailyQuota(db: Pick<typeof prisma, "aiGenerationRequest">, userId: string, now: Date) {
   const { start, reset } = dailyWindow(now);
-  const userLimit = readLimit(process.env.AI_USER_DAILY_GENERATIONS, 15);
+  const userLimit = readLimit(process.env.AI_USER_DAILY_GENERATIONS, 5);
   const globalLimit = readLimit(process.env.AI_GLOBAL_DAILY_GENERATIONS, 150);
   const createdAt = { gte: start, lt: reset };
   const [userCount, globalCount] = await Promise.all([
-    db.aiGenerationRequest.count({ where: { userId, createdAt } }),
-    db.aiGenerationRequest.count({ where: { createdAt } }),
+    db.aiGenerationRequest.count({ where: { userId, createdAt, tier: "free" } }),
+    db.aiGenerationRequest.count({ where: { createdAt, tier: "free" } }),
   ]);
   return { userCount, globalCount, userLimit, globalLimit, reset };
 }
 
-export async function getAiQuota(userId: string): Promise<AiQuota> {
+async function getAiQuota(userId: string): Promise<GenerationOptions["quota"]> {
   const { userCount, globalCount, userLimit, globalLimit } =
     await readDailyQuota(prisma, userId, new Date());
   return {
@@ -55,11 +57,21 @@ export async function getAiQuota(userId: string): Promise<AiQuota> {
   };
 }
 
+export async function getGenerationOptions(userId: string): Promise<GenerationOptions> {
+  const [coinBalance, quota] = await Promise.all([getCoinBalance(userId), getAiQuota(userId)]);
+  return { coinBalance, quota, tiers: getAiTierOptions() };
+}
+
 export async function withAiGeneration<T>(
   userId: string,
+  options: { tier: AiTier; action: GenerationAction },
   run: (generation: AiGeneration) => Promise<T>,
 ): Promise<T> {
-  const apiKey = requireOpenRouterApiKey();
+  const { tier, action } = options;
+  const { model, prices } = getAiTier(tier);
+  const coinsCharged = prices[action];
+  // Avoid consuming a free slot while the provider is unconfigured.
+  const freeApiKey = tier === "free" ? requireOpenRouterApiKey() : undefined;
   const timeoutMs = readLimit(process.env.AI_GENERATION_TIMEOUT_MS, 120_000, 300_000);
 
   // Serialize admissions across app instances, then release the transaction
@@ -79,42 +91,96 @@ export async function withAiGeneration<T>(
       );
     }
 
-    const { userCount, globalCount, userLimit, globalLimit, reset } =
-      await readDailyQuota(tx, userId, now);
-    if (userCount >= userLimit || globalCount >= globalLimit) {
-      throw new AiGenerationError(
-        429,
-        userCount >= userLimit
-          ? "You’ve used your daily generations. Try again after midnight UTC."
-          : "HanziLane has reached its daily generation limit. Try again after midnight UTC.",
-        reset,
-      );
+    if (tier === "free") {
+      const { userCount, globalCount, userLimit, globalLimit, reset } =
+        await readDailyQuota(tx, userId, now);
+      if (userCount >= userLimit || globalCount >= globalLimit) {
+        throw new AiGenerationError(
+          429,
+          userCount >= userLimit
+            ? "You’ve used your free generations for today. Try again after midnight UTC."
+            : "HanziLane has reached its free generation limit. Try again after midnight UTC.",
+          reset,
+        );
+      }
+    } else {
+      const { start, reset } = dailyWindow(now);
+      const count = await tx.aiGenerationRequest.count({
+        where: { tier: { in: ["standard", "premium"] }, createdAt: { gte: start, lt: reset } },
+      });
+      if (count >= readLimit(process.env.AI_PAID_GLOBAL_DAILY_GENERATIONS, 1_000)) {
+        throw new AiGenerationError(
+          429,
+          "HanziLane has reached its paid generation limit. Try again after midnight UTC.",
+          reset,
+        );
+      }
     }
 
     const deadline = now.getTime() + timeoutMs;
     const reservation = await tx.aiGenerationRequest.create({
-      data: { userId, createdAt: now, activeUntil: new Date(deadline + LEASE_GRACE_MS) },
+      data: {
+        userId,
+        tier,
+        coinsCharged,
+        createdAt: now,
+        activeUntil: new Date(deadline + LEASE_GRACE_MS),
+      },
       select: { id: true },
     });
+    if (coinsCharged > 0) {
+      const balance = await applyCoinChange(tx, {
+        userId,
+        delta: -coinsCharged,
+        reason: "generation_debit",
+        generationRequestId: reservation.id,
+      });
+      if (balance === null) {
+        throw new AiGenerationError(402, "Not enough coins", undefined, coinsCharged);
+      }
+    }
     return { id: reservation.id, deadline };
   }, { isolationLevel: "ReadCommitted" });
 
+  let failed = false;
   try {
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw aiGenerationTimeout();
     return await run({
       id,
       userId,
-      apiKey,
+      apiKey: freeApiKey ?? requireOpenRouterApiKey(),
+      tier,
+      model,
       signal: AbortSignal.timeout(remaining),
       modelsWithoutStructuredOutput: new Set(),
     });
+  } catch (error) {
+    failed = true;
+    if (coinsCharged > 0) {
+      const refund = () => prisma.$transaction(async (tx) => {
+        // Lock the request before checking for an existing refund so a retry
+        // after an uncertain commit cannot increment the balance twice.
+        await tx.aiGenerationRequest.update({ where: { id }, data: { activeUntil: null } });
+        const reason = "generation_refund";
+        const entry = await tx.coinLedgerEntry.findUnique({
+          where: { generationRequestId_reason: { generationRequestId: id, reason } },
+        });
+        if (!entry) {
+          await applyCoinChange(tx, { userId, delta: coinsCharged, reason, generationRequestId: id });
+        }
+      });
+      await refund().catch(refund);
+    }
+    throw error;
   } finally {
-    try {
-      await prisma.aiGenerationRequest.update({ where: { id }, data: { activeUntil: null } });
-    } catch (error) {
-      // The lease expires even if the database is temporarily unavailable.
-      console.error("Could not release AI generation reservation", error);
+    if (!failed || coinsCharged === 0) {
+      try {
+        await prisma.aiGenerationRequest.update({ where: { id }, data: { activeUntil: null } });
+      } catch (error) {
+        // The lease expires even if the database is temporarily unavailable.
+        console.error("Could not release AI generation reservation", error);
+      }
     }
   }
 }

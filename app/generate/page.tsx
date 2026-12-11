@@ -1,15 +1,15 @@
 import { AppHeader } from "@/components/app-header";
 import { GenerateStudio } from "@/components/generate-studio";
 import { PageContainer, PageHeader } from "@/components/page";
-import { getAiQuota } from "@/lib/ai-quota";
+import { getGenerationOptions } from "@/lib/ai-quota";
 import { requireServerSession } from "@/lib/session";
 import { listGeneratedStoriesForUser } from "@/lib/story-service";
 
 export default async function GeneratePage() {
   const session = await requireServerSession();
-  const [recentStories, quota] = await Promise.all([
+  const [recentStories, generationOptions] = await Promise.all([
     listGeneratedStoriesForUser(session.user.id),
-    getAiQuota(session.user.id),
+    getGenerationOptions(session.user.id),
   ]);
 
   return (
@@ -21,7 +21,7 @@ export default async function GeneratePage() {
           title="Generate a story"
           description="Create a Chinese story or series at your reading level."
         />
-        <GenerateStudio recentStories={recentStories} quota={quota} />
+        <GenerateStudio recentStories={recentStories} generationOptions={generationOptions} />
       </PageContainer>
     </main>
   );

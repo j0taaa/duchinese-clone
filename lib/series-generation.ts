@@ -1,14 +1,18 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { generateSeriesNextEpisodeWithModel } from "@/lib/ai";
 import { AiGenerationError } from "@/lib/ai-generation-error";
 import { generationErrorResponse, readGenerationJson } from "@/lib/ai-generation-http";
+import { aiTierSchema } from "@/lib/ai-tiers";
 import { withAiGeneration } from "@/lib/ai-quota";
 import {
   appendGeneratedSeriesEpisode,
   getAccessibleSeriesBySlug,
 } from "@/lib/story-service";
 import { mapHskLevelToStoryLevel, type AppStory } from "@/lib/stories";
+
+const appendSchema = z.object({ tier: aiTierSchema }).default({ tier: "free" });
 
 const PRIOR_CONTEXT_MAX_CHARS = 14_000;
 
@@ -35,7 +39,10 @@ function buildPriorEpisodesContext(stories: AppStory[]): string {
 
 export async function handleSeriesAppend(request: Request, slug: string, userId: string) {
   try {
-    await readGenerationJson(request, true);
+    const parsed = appendSchema.safeParse(await readGenerationJson(request, true));
+    if (!parsed.success) {
+      throw new AiGenerationError(400, "Invalid episode generation request.");
+    }
     const series = await getAccessibleSeriesBySlug(slug, userId);
 
     if (!series || series.stories.length === 0) {
@@ -46,7 +53,7 @@ export async function handleSeriesAppend(request: Request, slug: string, userId:
       throw new AiGenerationError(403, "Only the author of this series can add episodes.");
     }
 
-    return await withAiGeneration(userId, async (generation) => {
+    return await withAiGeneration(userId, { tier: parsed.data.tier, action: "series" }, async (generation) => {
       // Refresh the context in case an earlier append finished before admission.
       const current = await getAccessibleSeriesBySlug(slug, userId);
       const stories = current?.stories ?? [];
