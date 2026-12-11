@@ -1,8 +1,8 @@
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 
-export async function getCoinBalance(userId: string) {
-  const user = await prisma.user.findUniqueOrThrow({
+export async function getCoinBalance(userId: string, db: Pick<typeof prisma, "user"> = prisma) {
+  const user = await db.user.findUniqueOrThrow({
     where: { id: userId },
     select: { coinBalance: true },
   });

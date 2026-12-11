@@ -26,6 +26,7 @@ async function main() {
   const project = process.env.JAYMONEY_PROJECT?.trim() || "duchinese-clone";
   process.env.DATABASE_URL = devDatabaseUrl;
   const { prisma } = await import("@/lib/prisma");
+  const { applyCoinChange } = await import("@/lib/coins");
 
   try {
     const email = `billing-smoke-${randomUUID()}@example.test`;
@@ -167,17 +168,59 @@ async function main() {
     assert.equal(await balance(), 400);
     console.log("Paid generation debited and refunded 3 coins when OpenRouter was unavailable.");
 
+    function createAbandonedDebit(coins: number) {
+      return prisma.$transaction(async (tx) => {
+        const stale = await tx.aiGenerationRequest.create({
+          data: {
+            userId: user.id,
+            tier: "standard",
+            coinsCharged: coins,
+            activeUntil: new Date(Date.now() - 60_000),
+          },
+        });
+        assert.notEqual(await applyCoinChange(tx, {
+          userId: user.id,
+          delta: -coins,
+          reason: "generation_debit",
+          generationRequestId: stale.id,
+        }), null);
+        return stale.id;
+      });
+    }
+
+    async function assertGenerationRefundOnce(id: string, coins: number) {
+      const stale = await prisma.aiGenerationRequest.findUniqueOrThrow({ where: { id } });
+      assert.equal(stale.activeUntil, null);
+      const entries = await prisma.coinLedgerEntry.findMany({
+        where: { generationRequestId: id, reason: "generation_refund" },
+      });
+      assert.deepEqual(entries.map(({ delta }) => delta), [coins]);
+    }
+
+    const optionsDebit = await createAbandonedDebit(10);
+    assert.equal(await balance(), 390);
+    for (const generatePage of await Promise.all([app("/generate"), app("/generate")])) {
+      assert.equal(generatePage.status, 200);
+    }
+    assert.equal(await balance(), 400);
+    await assertGenerationRefundOnce(optionsDebit, 10);
+    console.log("Concurrent generation options requests swept an expired debit once.");
+
     await prisma.$transaction(async (tx) => {
-      const { applyCoinChange } = await import("@/lib/coins");
-      await applyCoinChange(tx, { userId: user.id, delta: -400, reason: "admin_adjustment", note: "Billing smoke test" });
+      await applyCoinChange(tx, { userId: user.id, delta: -397, reason: "admin_adjustment", note: "Billing smoke test" });
     });
+    const admissionDebit = await createAbandonedDebit(3);
+    assert.equal(await balance(), 0);
+
     const insufficient = await post("/api/mobile/stories/generate", { ...generation, tier: "premium" });
     assert.equal(insufficient.status, 402);
     const refusal = await insufficient.json();
     assert.equal(refusal.error, "Not enough coins");
     assert.equal(refusal.neededCoins, 12);
-    assert.equal(await balance(), 0);
-    assert.equal(await prisma.aiGenerationRequest.count({ where: { userId: user.id } }), 1);
+    assert.equal(await balance(), 3);
+    await assertGenerationRefundOnce(admissionDebit, 3);
+    assert.equal(await prisma.aiGenerationRequest.count({ where: { userId: user.id } }), 3);
+    console.log("Generation admission swept an expired debit even though it rejected the new generation.");
     const legacyRequest = await post("/api/mobile/stories/generate", generation);
     assert.equal(legacyRequest.status, 503, "Mobile requests without a tier must still be treated as free.");
     console.log("Mobile: insufficient funds returned 402 with the price, and requests without a tier used Free.");

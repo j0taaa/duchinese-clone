@@ -4,6 +4,13 @@ import { z } from "zod";
 import { AiGenerationError, aiGenerationTimeout } from "@/lib/ai-generation-error";
 import type { AiGeneration } from "@/lib/ai-quota";
 import {
+  AiSpendBudgetError,
+  checkGenerationSpend,
+  OPENROUTER_COMPLETION_LIMITS,
+  recordGenerationSpend,
+} from "@/lib/ai-spend";
+import { getModelTokenRates } from "@/lib/ai-tiers";
+import {
   getOpenRouterAppHeaders,
   getOpenRouterChatUrl,
   getOpenRouterIdeaModel,
@@ -249,9 +256,8 @@ function buildGradedLessonSystemPrompt(
   return `You create polished graded Chinese ${subject} for learners. Return ONLY valid JSON. Pinyin must align section-by-section with the Chinese text. Use tone marks rather than tone numbers. Avoid foreign names when possible; use Chinese transliterations only when a recognizable foreign title or name is clearly required by the scenario described in the user message.${buildLessonFormatSystemClause(lessonTextFormat)} When the user asks for longer text or more sections, keep the same format — never switch genre to hit a length target.`;
 }
 
-const LENGTH_RETRY_MAX = 5;
-
-const MAX_TRANSPORT_RETRIES = 2;
+const MAX_PAID_REVISIONS = 5;
+const MAX_PAID_TRANSPORT_RETRIES = 2;
 
 const openRouterResponseSchema = z.object({
   id: z.string().optional(),
@@ -282,6 +288,7 @@ async function callOpenRouter(
   generation: AiGeneration,
   options: {
     model: string;
+    purpose: "premise" | "lesson" | "revision";
     allowUnstructuredIdea?: boolean;
     schemaName: string;
     schema: z.ZodType;
@@ -294,6 +301,7 @@ async function callOpenRouter(
   const jsonSchema = z.toJSONSchema(schema, { target: "draft-7" });
   delete jsonSchema.$schema;
   let retries = 0;
+  let firstAttempt = true;
 
   for (;;) {
     checkDeadline(generation);
@@ -303,6 +311,7 @@ async function callOpenRouter(
       temperature,
       max_tokens: maxTokens,
       messages,
+      usage: { include: true },
       ...(structured && {
         provider: { require_parameters: true },
         response_format: {
@@ -311,6 +320,17 @@ async function callOpenRouter(
         },
       }),
     });
+    // UTF-8 bytes plus framing give a conservative estimate across tokenizers.
+    const estimate = {
+      rates: getModelTokenRates(model),
+      promptTokens: Buffer.byteLength(body, "utf8") + 512,
+      maxCompletionTokens: maxTokens,
+    };
+    if (generation.spend) {
+      checkGenerationSpend(generation.spend, estimate, { purpose: options.purpose, firstAttempt });
+    }
+    firstAttempt = false;
+
     const event = await prisma.aiUsageEvent.create({
       data: { userId: generation.userId, generationRequestId: generation.id, model },
       select: { id: true },
@@ -343,11 +363,15 @@ async function callOpenRouter(
 
     const parsed = openRouterResponseSchema.safeParse(raw);
     const result = parsed.success ? parsed.data : undefined;
-    const providerRequestId = result?.id ?? null;
+    const usage = parseOpenRouterUsage(raw, result?.id ?? null);
+    if (generation.spend) {
+      const reportedRates = result?.model ? getModelTokenRates(result.model) : undefined;
+      recordGenerationSpend(generation.spend, usage, { ...estimate, rates: reportedRates ?? estimate.rates });
+    }
     if (raw && typeof raw === "object") {
       await prisma.aiUsageEvent.update({
         where: { id: event.id },
-        data: { ...parseOpenRouterUsage(raw, providerRequestId), model: result?.model ?? model },
+        data: { ...usage, model: result?.model ?? model },
       });
     }
 
@@ -362,7 +386,11 @@ async function callOpenRouter(
 
     const transient = status === undefined || errorStatus === 429 ||
       (errorStatus !== undefined && errorStatus >= 500 && errorStatus < 600);
-    if (transient && retries < MAX_TRANSPORT_RETRIES) {
+    const hasRetry = generation.tier === "free"
+      ? generation.freeTransportRetriesRemaining > 0
+      : retries < MAX_PAID_TRANSPORT_RETRIES;
+    if (transient && hasRetry) {
+      if (generation.tier === "free") generation.freeTransportRetriesRemaining -= 1;
       const delay = Math.min(250 * 2 ** retries, 1_000);
       retries += 1;
       try {
@@ -388,12 +416,14 @@ async function fetchLessonPayload<T>(
   kind: "story" | "series",
   schema: z.ZodType<T>,
   normalize: (raw: unknown) => unknown,
+  purpose: "lesson" | "revision",
 ): Promise<T> {
   const rawText = await callOpenRouter(generation, {
     model: generation.model,
+    purpose,
     schemaName: kind === "story" ? "graded_lesson" : "graded_series",
     schema,
-    maxTokens: kind === "story" ? 4_000 : 12_000,
+    maxTokens: OPENROUTER_COMPLETION_LIMITS[kind === "story" ? "lesson" : "series"],
     temperature: 0.8,
     messages: [
       { role: "system", content: buildGradedLessonSystemPrompt(kind, lessonTextFormat) },
@@ -417,8 +447,9 @@ function fetchSingleLessonPayloadFromModel(
   generation: AiGeneration,
   userContent: string,
   type: StoryType,
+  purpose: "lesson" | "revision" = "lesson",
 ) {
-  return fetchLessonPayload(generation, userContent, type, "story", generatedStorySchema, normalizeLessonJsonForSchema);
+  return fetchLessonPayload(generation, userContent, type, "story", generatedStorySchema, normalizeLessonJsonForSchema, purpose);
 }
 
 function fetchSingleSeriesPayloadFromModel(
@@ -426,7 +457,7 @@ function fetchSingleSeriesPayloadFromModel(
   userContent: string,
   type: StoryType,
 ) {
-  return fetchLessonPayload(generation, userContent, type, "series", generatedSeriesSchema, normalizeSeriesJsonForSchema);
+  return fetchLessonPayload(generation, userContent, type, "series", generatedSeriesSchema, normalizeSeriesJsonForSchema, "lesson");
 }
 
 async function reviseLessonToMeetMinCjk(generation: AiGeneration, input: {
@@ -465,7 +496,7 @@ Return a COMPLETE replacement JSON object with keys "title", "titleTranslation",
 Previous JSON (expand this; do not return a shorter lesson):
 ${serialized}`;
 
-  return fetchSingleLessonPayloadFromModel(generation, userContent, input.type);
+  return fetchSingleLessonPayloadFromModel(generation, userContent, input.type, "revision");
 }
 
 async function ensureLessonMeetsMinCjk(generation: AiGeneration, input: {
@@ -477,10 +508,13 @@ async function ensureLessonMeetsMinCjk(generation: AiGeneration, input: {
 }) {
   let payload = input.payload;
   let count = countCjkHanziInSections(payload.sections);
+  let best = payload;
+  let bestCount = count;
+  const maxRevisions = generation.tier === "free" ? 1 : MAX_PAID_REVISIONS;
   let lastCount = -1;
   let sameCountStreak = 0;
 
-  for (let attempt = 0; attempt < LENGTH_RETRY_MAX && count < input.minCjk; attempt += 1) {
+  for (let attempt = 0; attempt < maxRevisions && count < input.minCjk; attempt += 1) {
     if (count === lastCount) {
       sameCountStreak += 1;
       if (sameCountStreak >= 2) {
@@ -491,18 +525,30 @@ async function ensureLessonMeetsMinCjk(generation: AiGeneration, input: {
     }
     lastCount = count;
 
-    payload = await reviseLessonToMeetMinCjk(generation, {
-      payload,
-      minCjk: input.minCjk,
-      actualCjk: count,
-      hskLevel: input.hskLevel,
-      type: input.type,
-      framingLines: input.framingLines,
-    });
+    try {
+      payload = await reviseLessonToMeetMinCjk(generation, {
+        payload,
+        minCjk: input.minCjk,
+        actualCjk: count,
+        hskLevel: input.hskLevel,
+        type: input.type,
+        framingLines: input.framingLines,
+      });
+    } catch (error) {
+      if (error instanceof AiSpendBudgetError && bestCount > 0) return best;
+      throw error;
+    }
     count = countCjkHanziInSections(payload.sections);
+    if (count > bestCount) {
+      best = payload;
+      bestCount = count;
+    }
   }
 
-  if (count < input.minCjk) throw invalidLesson();
+  if (count < input.minCjk) {
+    if (generation.spend && generation.spend.spentUsd >= generation.spend.limitUsd && bestCount > 0) return best;
+    throw invalidLesson();
+  }
   return payload;
 }
 
@@ -567,11 +613,12 @@ export async function generateStoryIdeaWithModel(generation: AiGeneration, input
   const model = generation.tier === "free" ? generation.model : getOpenRouterIdeaModel();
   const content = await callOpenRouter(generation, {
     model,
+    purpose: "premise",
     allowUnstructuredIdea: generation.tier !== "free" && model !== generation.model,
     schemaName: "lesson_idea",
     schema: ideaOutputSchema,
     temperature: 0.85,
-    maxTokens: 380,
+    maxTokens: OPENROUTER_COMPLETION_LIMITS.premise,
     messages: [
       {
         role: "system",

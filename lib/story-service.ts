@@ -1,4 +1,5 @@
 import type { GeneratedSeriesEpisode } from "@/lib/ai";
+import { completeGenerationLease } from "@/lib/ai-generation-lease";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { LessonLength } from "@/lib/story-length-standards";
@@ -760,6 +761,7 @@ export async function createGeneratedStory(input: {
       sections: input.sections,
     });
 
+    await completeGenerationLease(tx, input.generationRequestId, input.userId);
     return mapStory(story);
   });
 }
@@ -845,6 +847,7 @@ export async function createGeneratedSeries(input: {
       });
     }
 
+    await completeGenerationLease(tx, input.generationRequestId, input.userId);
     return {
       seriesSlug: input.seriesGroupSlug,
       stories: mapped,
@@ -925,6 +928,7 @@ export async function appendGeneratedSeriesEpisode(input: {
       sections: storySectionsSchema.parse(row.sections),
     });
 
+    await completeGenerationLease(tx, input.generationRequestId, input.userId);
     return mapStory(row);
   }, { isolationLevel: "ReadCommitted" });
 }

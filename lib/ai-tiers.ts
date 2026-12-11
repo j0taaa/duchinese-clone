@@ -2,6 +2,8 @@ import "server-only";
 
 import { z } from "zod";
 
+import type { ModelTokenRates } from "@/lib/ai-spend";
+import { DEFAULT_OPENROUTER_MODEL } from "@/lib/openrouter-config";
 import type { AiTierOption } from "@/shared/ai-tiers";
 
 const aiTiers = z.enum(["free", "standard", "premium"]);
@@ -27,6 +29,17 @@ const tiers = {
     prices: { story: 12, series: 40 },
   },
 } as const;
+
+const modelTokenRates: Readonly<Partial<Record<string, ModelTokenRates>>> = {
+  [tiers.free.model]: { promptUsdPerMillion: 0, completionUsdPerMillion: 0 },
+  [tiers.standard.model]: { promptUsdPerMillion: 1.425, completionUsdPerMillion: 4.275 },
+  [tiers.premium.model]: { promptUsdPerMillion: 4, completionUsdPerMillion: 20 },
+  [DEFAULT_OPENROUTER_MODEL]: { promptUsdPerMillion: 0.25, completionUsdPerMillion: 1.5 },
+};
+
+export function getModelTokenRates(model: string) {
+  return Object.hasOwn(modelTokenRates, model) ? modelTokenRates[model] : undefined;
+}
 
 export function getAiTier(tier: AiTierOption["id"]) {
   const config = tiers[tier];
