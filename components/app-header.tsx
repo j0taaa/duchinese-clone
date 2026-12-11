@@ -1,183 +1,108 @@
 import Link from "next/link";
 import { BookOpenText, Infinity as InfinityIcon, LibraryBig, Sparkles } from "lucide-react";
 
-import { getServerSession } from "@/lib/session";
-import { cn } from "@/lib/utils";
+import { NavLinks, type NavItem } from "@/components/app-nav";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { UserMenu } from "@/components/user-menu";
+import { getServerSession } from "@/lib/session";
+
+export type AppSection =
+  | "library"
+  | "vocabulary"
+  | "my-library"
+  | "generate"
+  | "profile"
+  | "auth"
+  | "infinite";
 
 type AppHeaderProps = {
-  active:
-    | "library"
-    | "vocabulary"
-    | "my-library"
-    | "generate"
-    | "profile"
-    | "auth"
-    | "infinite";
+  active: AppSection;
+  /** Show the fixed bottom tab bar on small screens (disable on immersive pages like the reader). */
+  mobileTabs?: boolean;
 };
 
-function HanziIcon() {
+export function BrandMark({ className = "" }: { className?: string }) {
   return (
-    <span className="font-reading text-[0.74rem] leading-none sm:text-sm" aria-hidden="true">
+    <span
+      aria-hidden="true"
+      className={`inline-flex size-8 items-center justify-center rounded-[0.6rem] bg-primary font-reading text-[1.05rem] font-semibold leading-none text-primary-foreground shadow-[inset_0_-2px_0_oklch(0_0_0/0.15)] ${className}`}
+    >
       汉
     </span>
   );
 }
 
-export async function AppHeader({ active }: AppHeaderProps) {
+export async function AppHeader({ active, mobileTabs = true }: AppHeaderProps) {
   const session = await getServerSession();
 
-  const navItems = [
-    {
-      href: "/",
-      label: "Library",
-      key: "library",
-      icon: <LibraryBig className="size-4" />,
-    },
-    {
-      href: "/infinite",
-      label: "Infinite",
-      key: "infinite",
-      icon: <InfinityIcon className="size-4" />,
-    },
+  const navItems: NavItem[] = [
+    { href: "/", label: "Library", key: "library", icon: <LibraryBig /> },
+    { href: "/infinite", label: "Infinite", key: "infinite", icon: <InfinityIcon /> },
     {
       href: "/vocabulary",
       label: "Vocabulary",
       key: "vocabulary",
-      icon: <HanziIcon />,
+      icon: <span className="font-reading text-[1.05em] font-semibold leading-none">字</span>,
     },
     ...(session
       ? [
-          {
-            href: "/my-library",
-            label: "My Stories",
-            key: "my-library",
-            icon: <BookOpenText className="size-4" />,
-          },
-          {
-            href: "/generate",
-            label: "Generate",
-            key: "generate",
-            icon: <Sparkles className="size-4" />,
-          },
+          { href: "/my-library", label: "My stories", key: "my-library", icon: <BookOpenText /> },
+          { href: "/generate", label: "Generate", key: "generate", icon: <Sparkles /> },
         ]
       : []),
-  ] as const;
+  ];
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[#ebddd2] bg-white/88 backdrop-blur-xl">
-      <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-2 px-4 py-2 sm:px-5 lg:flex-row lg:items-center lg:justify-between lg:gap-3 lg:py-3 xl:px-6">
-        <div className="flex w-full items-center justify-between gap-2 lg:w-auto lg:justify-start lg:gap-3">
+    <>
+      <header className="sticky top-0 z-40 border-b border-border/70 bg-background/80 backdrop-blur-xl supports-[backdrop-filter]:bg-background/70">
+        <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-4 px-4 sm:px-6 md:h-16">
           <Link
             href="/"
             prefetch={false}
-            className="inline-flex items-center gap-2 rounded-full border border-[#eadad0] bg-white px-2 py-1.5 shadow-sm sm:px-2.5 sm:py-1.5"
+            className="flex min-h-9 items-center gap-2.5 rounded-lg pr-1 text-[1.05rem] font-semibold tracking-tight"
           >
-            <span className="flex size-7 items-center justify-center rounded-full bg-[#ea4e47] text-white shadow-[0_12px_30px_-18px_rgba(234,78,71,0.8)] sm:size-8.5">
-              <BookOpenText className="size-3 sm:size-4" />
-            </span>
-            <span className="text-[0.88rem] font-semibold tracking-tight text-[#251915] sm:text-[1.1rem]">
-              HanziLane
-            </span>
+            <BrandMark />
+            <span>HanziLane</span>
           </Link>
 
-          <div className="shrink-0 lg:hidden">
+          <nav aria-label="Main" className="hidden flex-1 justify-center md:flex">
+            <NavLinks items={navItems} active={active} variant="top" />
+          </nav>
+
+          <div className="ml-auto flex items-center gap-1.5 md:ml-0">
+            <ThemeToggle />
             {session ? (
-              <UserMenu name={session.user.name} compact />
+              <UserMenu name={session.user.name} active={active === "profile"} />
             ) : (
-              <div className="flex items-center gap-1.5 sm:gap-2">
+              <div className="flex items-center gap-1">
                 <Link
                   href="/sign-in"
                   prefetch={false}
-                  className="inline-flex h-8 items-center rounded-full px-2 text-[0.7rem] font-medium text-[#473b35] hover:bg-[#f8f1eb] sm:h-9 sm:px-3 sm:text-xs"
+                  className="inline-flex h-9 items-center rounded-full px-3 text-sm font-medium text-ink-soft transition-colors hover:bg-muted hover:text-foreground"
                 >
                   Sign in
                 </Link>
                 <Link
                   href="/sign-up"
                   prefetch={false}
-                  className="inline-flex h-8 items-center rounded-full bg-[#ea4e47] px-2.5 text-[0.7rem] font-medium text-white shadow-[0_16px_32px_-20px_rgba(234,78,71,0.8)] sm:h-9 sm:px-4 sm:text-xs"
+                  className="hidden h-9 items-center rounded-full bg-foreground px-4 text-sm font-medium text-background transition-opacity hover:opacity-90 sm:inline-flex"
                 >
-                  Create account
+                  Get started
                 </Link>
               </div>
             )}
           </div>
         </div>
+      </header>
 
+      {mobileTabs ? (
         <nav
-          className={cn(
-            "flex w-full gap-1 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] lg:hidden [&::-webkit-scrollbar]:hidden",
-          )}
+          aria-label="Main"
+          className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-border/70 bg-background/85 backdrop-blur-xl md:hidden"
         >
-          {navItems.map((item) => {
-            return (
-              <Link
-                key={item.key}
-                href={item.href}
-                prefetch={false}
-                className={cn(
-                  "inline-flex min-w-0 shrink-0 items-center justify-center gap-1 rounded-full px-2 py-1.5 text-[0.68rem] font-medium transition-colors sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs",
-                  active === item.key
-                    ? "bg-[#ea4e47] text-white shadow-[0_14px_28px_-18px_rgba(234,78,71,0.8)]"
-                    : "bg-white text-[#4e433d] hover:bg-[#f8f1eb]",
-                )}
-              >
-                <span className="inline-flex items-center justify-center">
-                  {item.icon}
-                </span>
-                {item.label}
-              </Link>
-            );
-          })}
+          <NavLinks items={navItems} active={active} variant="tabs" />
         </nav>
-
-        <nav className="hidden w-full items-center gap-1.5 lg:flex lg:w-auto lg:flex-none">
-          {navItems.map((item) => {
-            return (
-              <Link
-                key={item.key}
-                href={item.href}
-                prefetch={false}
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[0.68rem] font-medium transition-colors sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs",
-                  active === item.key
-                    ? "bg-[#ea4e47] text-white shadow-[0_14px_28px_-18px_rgba(234,78,71,0.8)]"
-                    : "bg-transparent text-[#4e433d] hover:bg-[#f8f1eb]",
-                )}
-              >
-                <span className="inline-flex items-center justify-center">
-                  {item.icon}
-                </span>
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
-
-        <div className="hidden items-center gap-3 lg:flex">
-          {session ? (
-            <UserMenu name={session.user.name} />
-          ) : (
-            <div className="flex items-center gap-2">
-              <Link
-                href="/sign-in"
-                prefetch={false}
-                className="inline-flex h-9 items-center rounded-full px-3 text-xs font-medium text-[#473b35] hover:bg-[#f8f1eb]"
-              >
-                Sign in
-              </Link>
-              <Link
-                href="/sign-up"
-                prefetch={false}
-                className="inline-flex h-9 items-center rounded-full bg-[#ea4e47] px-4 text-xs font-medium text-white shadow-[0_16px_32px_-20px_rgba(234,78,71,0.8)]"
-              >
-                Create account
-              </Link>
-            </div>
-          )}
-        </div>
-      </div>
-    </header>
+      ) : null}
+    </>
   );
 }

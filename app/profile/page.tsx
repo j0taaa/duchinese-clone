@@ -1,42 +1,84 @@
-import { UserRound } from "lucide-react";
+import { Settings, UserRound } from "lucide-react";
+import Link from "next/link";
 
 import { AppHeader } from "@/components/app-header";
+import { PageContainer, PageHeader, SectionHeader } from "@/components/page";
 import { ProfileAiUsage } from "@/components/profile-ai-usage";
 import { SignOutButton } from "@/components/sign-out-button";
 import { requireServerSession } from "@/lib/session";
-import { getAiUsageProfileData } from "@/lib/story-service";
+import {
+  getAiUsageProfileData,
+  getVocabularyReadStatsForUser,
+  listReadStoryIdsForUser,
+} from "@/lib/story-service";
 
 export default async function ProfilePage() {
   const session = await requireServerSession();
-  const usage = await getAiUsageProfileData(session.user.id);
+  const { name, email, id } = session.user;
+  const [usage, readStoryIds, vocabularyStats] = await Promise.all([
+    getAiUsageProfileData(id),
+    listReadStoryIdsForUser(id),
+    getVocabularyReadStatsForUser(id),
+  ]);
+  const initials = name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => Array.from(word)[0] ?? "")
+    .join("")
+    .toLocaleUpperCase();
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top,_#fff9f7,_#f7f2ec_52%,_#f4efe8_100%)]">
+    <main className="flex-1">
       <AppHeader active="profile" />
 
-      <div className="mx-auto grid w-full max-w-[1480px] gap-6 px-4 py-5 sm:gap-8 sm:px-6 sm:py-8 xl:grid-cols-[360px_minmax(0,1fr)] xl:px-10">
-        <aside className="space-y-4">
-          <section className="rounded-[24px] border border-white/70 bg-white/90 p-5 shadow-[0_24px_80px_-54px_rgba(92,46,24,0.42)] sm:rounded-[32px] sm:p-6">
-            <div className="mb-5 inline-flex size-12 items-center justify-center rounded-full bg-[#fff3ef] text-[#d14f43]">
-              <UserRound className="size-6" />
-            </div>
-            <h1 className="text-[1.35rem] font-semibold tracking-tight text-[#241815] sm:text-3xl">
-              {session.user.name}
-            </h1>
-            <p className="mt-2 text-sm leading-6 text-[#6f625c]">
-              {session.user.email}
-            </p>
+      <PageContainer>
+        <PageHeader title="Profile" />
+        <div className="grid items-start gap-12 pb-12 lg:grid-cols-[18rem_minmax(0,1fr)] lg:gap-8">
+          <div className="min-w-0 space-y-6">
+            <section aria-label="Account" className="rounded-2xl border border-border bg-card p-5 shadow-card">
+              <div className="flex items-center gap-3">
+                <div
+                  aria-hidden="true"
+                  className="flex size-12 shrink-0 items-center justify-center rounded-full bg-accent text-lg font-semibold text-accent-foreground"
+                >
+                  {initials || <UserRound className="size-5" />}
+                </div>
+                <div className="min-w-0">
+                  <h2 className="wrap-break-word text-lg font-semibold tracking-tight">{name}</h2>
+                  <p className="wrap-break-word text-sm text-muted-foreground">{email}</p>
+                </div>
+              </div>
+              <div className="mt-5 flex flex-wrap gap-2">
+                <Link
+                  href="/settings"
+                  prefetch={false}
+                  className="inline-flex h-10 items-center gap-2 rounded-full border border-border px-5 text-sm font-medium transition-colors hover:bg-muted"
+                >
+                  <Settings className="size-4" aria-hidden="true" /> Settings
+                </Link>
+                <SignOutButton />
+              </div>
+            </section>
 
-            <div className="mt-6">
-              <SignOutButton />
-            </div>
-          </section>
-        </aside>
+            <section>
+              <SectionHeader title="Reading activity" />
+              <dl className="grid grid-cols-2 gap-3">
+                <div className="min-w-0 rounded-xl border border-border bg-card p-3">
+                  <dt className="text-sm text-muted-foreground">Stories read</dt>
+                  <dd className="mt-1 wrap-break-word text-xl font-semibold tabular-nums">{readStoryIds.length.toLocaleString()}</dd>
+                </div>
+                <div className="min-w-0 rounded-xl border border-border bg-card p-3">
+                  <dt className="text-sm text-muted-foreground">Characters seen</dt>
+                  <dd className="mt-1 wrap-break-word text-xl font-semibold tabular-nums">{vocabularyStats.size.toLocaleString()}</dd>
+                </div>
+              </dl>
+            </section>
+          </div>
 
-        <section className="rounded-[24px] border border-white/70 bg-white/90 p-5 shadow-[0_24px_80px_-54px_rgba(92,46,24,0.42)] sm:rounded-[32px] sm:p-6 xl:p-8">
           <ProfileAiUsage summary={usage.summary} recent={usage.recent} />
-        </section>
-      </div>
+        </div>
+      </PageContainer>
     </main>
   );
 }

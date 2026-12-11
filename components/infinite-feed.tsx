@@ -1,139 +1,113 @@
 "use client";
 
-import type React from "react";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-
-import type { ReaderStory } from "@/lib/dictionary";
 import {
-  ReaderBottomToolbar,
-  ReaderContent,
-  READER_PREFERENCES_KEY,
-  readStoredReaderPreferences,
-  type ReaderDisplayPreferences,
-} from "@/components/reader-content";
-import { buttonVariants } from "@/components/ui/button";
-import { getHskLabel, hskLevelValues, type HskLevel } from "@/lib/stories";
-import { cn } from "@/lib/utils";
+  ArrowDown,
+  ArrowUp,
+  ArrowUpRight,
+  BookOpenText,
+  ChevronRight,
+  Loader2,
+} from "lucide-react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type RefObject, type SetStateAction } from "react";
+
+import { HskBadge } from "@/components/hsk-badge";
+import { EmptyState, PageHeader } from "@/components/page";
+import { ReaderBottomToolbar, ReaderContent } from "@/components/reader-content";
+import { saveReaderPreference, useReaderPreferences } from "@/components/reader/preferences";
+import { Button } from "@/components/ui/button";
+import type { ReaderStory } from "@/lib/dictionary";
+import { hskLevelValues, type HskLevel } from "@/lib/stories";
 
 const INFINITE_HSK_STORAGE_KEY = "hanzilane:infinite-hsk-level";
 const INFINITE_HSK_PICKER_SESSION_KEY = "hanzilane:infinite-hsk-picker";
 
-function readStoredInfiniteHsk(): HskLevel | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  try {
-    const raw = localStorage.getItem(INFINITE_HSK_STORAGE_KEY);
-    if (raw && (hskLevelValues as readonly string[]).includes(raw)) {
-      return raw as HskLevel;
-    }
-  } catch {
-    /* ignore quota / private mode */
-  }
-  return null;
+const levelDescriptions: Record<HskLevel, string> = {
+  "1": "First words and phrases",
+  "2": "Short everyday exchanges",
+  "3": "Familiar situations",
+  "4": "Longer everyday stories",
+  "5": "Detailed stories and ideas",
+  "6": "Advanced reading",
+};
+
+function parseHsk(raw: string | null): HskLevel | null {
+  return hskLevelValues.find((level) => level === raw) ?? null;
 }
 
-function persistInfiniteHsk(level: HskLevel) {
-  if (typeof window === "undefined") {
-    return;
-  }
+function persistLevel(level: HskLevel | null) {
   try {
-    localStorage.setItem(INFINITE_HSK_STORAGE_KEY, level);
-  } catch {
-    /* ignore */
-  }
-}
-
-function isInfinitePickerSessionActive(): boolean {
-  if (typeof window === "undefined") {
-    return false;
-  }
-  try {
-    return sessionStorage.getItem(INFINITE_HSK_PICKER_SESSION_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function setInfinitePickerSession(active: boolean) {
-  if (typeof window === "undefined") {
-    return;
-  }
-  try {
-    if (active) {
-      sessionStorage.setItem(INFINITE_HSK_PICKER_SESSION_KEY, "1");
-    } else {
+    if (level) {
+      localStorage.setItem(INFINITE_HSK_STORAGE_KEY, level);
       sessionStorage.removeItem(INFINITE_HSK_PICKER_SESSION_KEY);
+    } else {
+      sessionStorage.setItem(INFINITE_HSK_PICKER_SESSION_KEY, "1");
     }
   } catch {
-    /* ignore */
+    // Reading works without browser storage.
   }
+}
+
+function replaceLevel(level: HskLevel | null) {
+  const url = new URL(window.location.href);
+  if (level) {
+    url.searchParams.set("hsk", level);
+  } else {
+    url.searchParams.delete("hsk");
+  }
+  window.history.replaceState(null, "", url);
 }
 
 type InfiniteMode = "vocab" | "random" | "generated";
 
 type Slide = {
   storyId: string;
-  slug: string;
   mode: InfiniteMode;
   targetHanzi?: string;
   readerStory: ReaderStory;
 };
 
-type InfiniteFeedProps = {
-  initialHsk: HskLevel | null;
-  signedIn: boolean;
-};
-
-function reviveReaderStory(raw: unknown): ReaderStory {
-  const o = raw as Record<string, unknown> & ReaderStory;
-  return {
-    ...o,
-    createdAt: new Date(String(o.createdAt)),
-    updatedAt: new Date(String(o.updatedAt)),
-  };
-}
-
-async function fetchNextSlide(hskLevel: HskLevel): Promise<Slide> {
+async function fetchNextSlide(hskLevel: HskLevel, signal: AbortSignal): Promise<Slide> {
   const res = await fetch("/api/infinite/next", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ hskLevel }),
+    signal,
   });
   const data = (await res.json()) as {
     ok: boolean;
     error?: string;
-    code?: string;
     mode?: InfiniteMode;
     targetHanzi?: string;
     storyId?: string;
-    readerStory?: unknown;
+    readerStory?: ReaderStory;
   };
 
   if (!res.ok || !data.ok || !data.readerStory || !data.storyId || !data.mode) {
     throw new Error(data.error ?? "Could not load the next lesson.");
   }
 
-  const readerStory = reviveReaderStory(data.readerStory);
-
+  const story = data.readerStory;
   return {
     storyId: data.storyId,
-    slug: readerStory.slug,
     mode: data.mode,
     targetHanzi: data.targetHanzi,
-    readerStory,
+    readerStory: {
+      ...story,
+      createdAt: new Date(story.createdAt),
+      updatedAt: new Date(story.updatedAt),
+    },
   };
 }
 
 async function fetchNextDistinctSlide(
   hskLevel: HskLevel,
-  excludeIds: Set<string>,
-  maxAttempts = 8,
+  signal: AbortSignal,
+  excludeIds: ReadonlySet<string>,
 ): Promise<Slide | null> {
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    const slide = await fetchNextSlide(hskLevel);
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const slide = await fetchNextSlide(hskLevel, signal);
     if (!excludeIds.has(slide.storyId)) {
       return slide;
     }
@@ -141,436 +115,332 @@ async function fetchNextDistinctSlide(
   return null;
 }
 
-function SlideChrome({
-  hskLevel,
+function LessonSlide({
   slide,
-  slideIndex,
-  onChangeLevel,
-  scrollRootRef,
-  onSlideDominant,
-  displayPreferences,
+  index,
+  scrollRef,
+  onDominant,
 }: {
-  hskLevel: HskLevel;
   slide: Slide;
-  slideIndex: number;
-  onChangeLevel: () => void;
-  scrollRootRef: React.RefObject<HTMLDivElement | null>;
-  onSlideDominant: (index: number) => void;
-  displayPreferences: ReaderDisplayPreferences;
+  index: number;
+  scrollRef: RefObject<HTMLDivElement | null>;
+  onDominant: (index: number) => void;
 }) {
-  const containerRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLElement>(null);
   const markedRead = useRef(false);
+  const { storyId, readerStory, mode, targetHanzi } = slide;
 
   useEffect(() => {
-    const el = containerRef.current;
-    const root = scrollRootRef.current;
-    if (!el) {
-      return;
-    }
+    const card = cardRef.current;
+    const root = scrollRef.current;
+
+    if (!card || !root) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
-        const hit = entries.some(
-          (e) => e.isIntersecting && e.intersectionRatio >= 0.55,
-        );
-        if (hit) {
-          onSlideDominant(slideIndex);
-        }
-        if (!hit || markedRead.current) {
+        if (!entries.some((entry) => entry.isIntersecting && entry.intersectionRatio >= 0.55)) {
           return;
         }
+        onDominant(index);
+        if (markedRead.current) return;
         markedRead.current = true;
 
-        fetch("/api/stories/read", {
+        const options = {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ storyId: slide.storyId }),
-        }).catch(() => {});
-
-        fetch("/api/views/story", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ storyId: slide.storyId }),
-        }).catch(() => {});
+          body: JSON.stringify({ storyId }),
+        };
+        fetch("/api/stories/read", options).catch(() => {});
+        fetch("/api/views/story", options).catch(() => {});
       },
-      { root: root ?? undefined, rootMargin: "0px", threshold: [0.55, 0.75, 1] },
+      { root, threshold: 0.55 },
     );
 
-    observer.observe(el);
+    observer.observe(card);
     return () => observer.disconnect();
-  }, [onSlideDominant, scrollRootRef, slide.storyId, slideIndex]);
+  }, [index, onDominant, scrollRef, storyId]);
 
   return (
-    <div
-      ref={containerRef}
-      className="flex h-[calc(100svh-5.75rem)] min-h-[280px] snap-start snap-always flex-col border-b border-[#e8dcd3] bg-[radial-gradient(circle_at_top,_#fbf7f1,_#f3eee7_55%,_#f1ece5_100%)]"
+    <article
+      ref={cardRef}
+      className="flex h-full min-w-0 snap-start snap-always flex-col bg-card"
     >
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#eadcd2] bg-white/90 px-3 py-2 backdrop-blur-sm">
-        <button
-          type="button"
-          onClick={onChangeLevel}
-          className="text-[0.72rem] font-medium text-[#6b5f58] underline-offset-2 hover:text-[#ea4e47] hover:underline sm:text-xs"
-        >
-          Change HSK
-        </button>
-        <div className="flex min-w-0 flex-1 flex-col items-center gap-0.5 text-center">
-          <span className="text-[0.65rem] font-semibold uppercase tracking-[0.14em] text-[#b07f72]">
-            Infinite · {getHskLabel(hskLevel)}
-          </span>
-          {slide.mode === "vocab" && slide.targetHanzi ? (
-            <span className="truncate text-[0.7rem] text-[#5a4d47] sm:text-xs">
-              Practicing{" "}
-              <span className="font-reading text-[0.95rem] text-[#241815]">
-                {slide.targetHanzi}
-              </span>
-            </span>
-          ) : slide.mode === "generated" ? (
-            <span className="text-[0.7rem] text-[#5a4d47] sm:text-xs">New lesson for you</span>
+      <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border px-3 py-3 sm:px-5 sm:py-4">
+        <div className="min-w-0 space-y-1">
+          <h2 lang="zh-Hans" className="line-clamp-1 font-reading text-xl font-semibold leading-snug sm:text-2xl">
+            {readerStory.title}
+          </h2>
+          <p className="line-clamp-1 text-sm text-muted-foreground">{readerStory.titleTranslation}</p>
+          {mode === "vocab" && targetHanzi ? (
+            <p className="text-xs text-muted-foreground">
+              Practicing <span lang="zh-Hans" className="font-reading text-sm font-semibold text-primary">{targetHanzi}</span>
+            </p>
+          ) : mode === "generated" ? (
+            <p className="text-xs text-primary">New lesson for you</p>
           ) : null}
         </div>
         <Link
-          href={`/stories/${slide.slug}`}
+          href={`/stories/${readerStory.slug}`}
           prefetch={false}
-          className="shrink-0 text-[0.72rem] font-medium text-[#6b5f58] underline-offset-2 hover:text-[#ea4e47] hover:underline sm:text-xs"
+          aria-label={`Open ${readerStory.titleTranslation} in the full reader`}
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface px-3 text-sm font-medium text-ink-soft hover:bg-muted hover:text-foreground"
         >
           Open full
+          <ArrowUpRight aria-hidden="true" className="size-4" />
         </Link>
       </div>
-      <div className="min-h-0 flex-1 px-2 py-2 pb-[5.5rem] sm:px-4 sm:pb-24">
-        <ReaderContent
-          story={slide.readerStory}
-          variant="slide"
-          externalDisplayState={displayPreferences}
-          suppressToolbar
-        />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col px-3 py-3 sm:px-5 sm:py-4">
+        <ReaderContent story={readerStory} variant="slide" suppressToolbar />
       </div>
+    </article>
+  );
+}
+
+export function InfiniteFeed({ signedIn }: { signedIn: boolean }) {
+  const hskLevel = parseHsk(useSearchParams().get("hsk"));
+
+  useEffect(() => {
+    if (hskLevel) {
+      persistLevel(hskLevel);
+      return;
+    }
+
+    try {
+      if (sessionStorage.getItem(INFINITE_HSK_PICKER_SESSION_KEY) !== "1") {
+        const stored = parseHsk(localStorage.getItem(INFINITE_HSK_STORAGE_KEY));
+        if (stored) replaceLevel(stored);
+      }
+    } catch {
+      // Reading works without browser storage.
+    }
+  }, [hskLevel]);
+
+  if (hskLevel) {
+    return (
+      <LessonStream
+        key={hskLevel}
+        hskLevel={hskLevel}
+        signedIn={signedIn}
+        onChangeLevel={() => {
+          persistLevel(null);
+          replaceLevel(null);
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="pb-8">
+      <PageHeader
+        title="Infinite"
+        description={
+          signedIn
+            ? "Choose an HSK level to read lessons that revisit vocabulary you haven’t practiced recently."
+            : "Choose an HSK level for a stream of standalone stories from the public library."
+        }
+      />
+      <ul aria-label="Choose an HSK level" className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+        {hskLevelValues.map((level) => (
+          <li key={level} className="min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                persistLevel(level);
+                replaceLevel(level);
+              }}
+              className="group flex h-full min-h-24 w-full flex-col items-start justify-between gap-3 rounded-2xl border border-border bg-card p-4 text-left shadow-card transition-[border-color,box-shadow] hover:border-primary/40 hover:shadow-card-hover sm:p-5"
+            >
+              <span className="flex w-full items-center justify-between gap-2">
+                <HskBadge level={level} className="h-6 px-2.5 text-xs" />
+                <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+              </span>
+              <span className="text-sm font-medium leading-snug text-ink-soft">{levelDescriptions[level]}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {!signedIn ? (
+        <div className="mt-5 flex flex-wrap items-center gap-x-3 rounded-xl bg-surface-sunken px-4 py-1 text-sm text-muted-foreground">
+          <Link href="/sign-in" className="inline-flex h-9 shrink-0 items-center rounded-full font-medium text-primary hover:underline">
+            Sign in
+          </Link>
+          <span>Get picks based on what you’ve read, plus new lessons when nothing matches.</span>
+        </div>
+      ) : null}
     </div>
   );
 }
 
-export function InfiniteFeed({ initialHsk, signedIn }: InfiniteFeedProps) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const urlHsk = searchParams.get("hsk");
-  const resolvedInitial =
-    initialHsk ??
-    ((hskLevelValues as readonly string[]).includes(urlHsk ?? "")
-      ? (urlHsk as HskLevel)
-      : null);
-
-  const [hskLevel, setHskLevel] = useState<HskLevel | null>(resolvedInitial);
+function LessonStream({
+  hskLevel,
+  signedIn,
+  onChangeLevel,
+}: {
+  hskLevel: HskLevel;
+  signedIn: boolean;
+  onChangeLevel: () => void;
+}) {
   const [slides, setSlides] = useState<Slide[]>([]);
-  const [dominantSlideIndex, setDominantSlideIndex] = useState(0);
-  const [showPinyin, setShowPinyin] = useState(() => {
-    const stored = readStoredReaderPreferences();
-    return stored?.showPinyin ?? true;
-  });
-  const [showEnglish, setShowEnglish] = useState(() => {
-    const stored = readStoredReaderPreferences();
-    return stored?.showEnglish ?? true;
-  });
-  const [showCharacters, setShowCharacters] = useState(() => {
-    const stored = readStoredReaderPreferences();
-    return stored?.showCharacters ?? true;
-  });
-  const [bootError, setBootError] = useState<string | null>(null);
-  const [loadingBoot, setLoadingBoot] = useState(false);
-  const loadingMore = useRef(false);
+  const [position, setPosition] = useState({ current: 0, furthest: 0 });
+  const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const slidesRef = useRef<Slide[]>([]);
-  slidesRef.current = slides;
 
-  const appendIfNeeded = useCallback(
-    (activeIndex: number) => {
-      const totalSlides = slidesRef.current.length;
-      if (!hskLevel || loadingMore.current || totalSlides === 0) {
-        return;
-      }
-      if (activeIndex < totalSlides - 2) {
-        return;
-      }
-      loadingMore.current = true;
-      const excludeIds = new Set(slidesRef.current.map((s) => s.storyId));
-      fetchNextDistinctSlide(hskLevel, excludeIds)
-        .then((next) => {
-          if (!next) {
-            return;
-          }
-          setSlides((prev) => {
-            if (prev.some((s) => s.storyId === next.storyId)) {
-              return prev;
-            }
-            return [...prev, next];
-          });
-        })
-        .catch(() => {})
-        .finally(() => {
-          loadingMore.current = false;
-        });
-    },
-    [hskLevel],
-  );
-
-  const onSlideDominant = useCallback(
-    (index: number) => {
-      setDominantSlideIndex(index);
-      appendIfNeeded(index);
-    },
-    [appendIfNeeded],
-  );
-
-  const displayPreferences = useMemo<ReaderDisplayPreferences>(
-    () => ({
-      showPinyin,
-      showEnglish,
-      showCharacters,
-      setShowPinyin,
-      setShowEnglish,
-      setShowCharacters,
-    }),
-    [showCharacters, showEnglish, showPinyin],
-  );
-
+  const needsNextLesson = position.furthest >= slides.length - 1;
   useEffect(() => {
-    setDominantSlideIndex(0);
-  }, [hskLevel]);
+    if (error || !needsNextLesson) return;
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        READER_PREFERENCES_KEY,
-        JSON.stringify({
-          showPinyin,
-          showEnglish,
-          showCharacters,
-        }),
-      );
-    } catch {
-      /* ignore */
-    }
-  }, [showCharacters, showEnglish, showPinyin]);
-
-  const syncUrl = useCallback(
-    (level: HskLevel | null) => {
-      if (level) {
-        router.replace(`/infinite?hsk=${level}`, { scroll: false });
-      } else {
-        router.replace("/infinite", { scroll: false });
-      }
-    },
-    [router],
-  );
-
-  const chooseLevel = (level: HskLevel) => {
-    setInfinitePickerSession(false);
-    persistInfiniteHsk(level);
-    setHskLevel(level);
-    setSlides([]);
-    setBootError(null);
-    syncUrl(level);
-  };
-
-  const changeLevel = () => {
-    setInfinitePickerSession(true);
-    setHskLevel(null);
-    setSlides([]);
-    setBootError(null);
-    syncUrl(null);
-  };
-
-  useEffect(() => {
-    const urlLevel =
-      initialHsk ??
-      (urlHsk && (hskLevelValues as readonly string[]).includes(urlHsk)
-        ? (urlHsk as HskLevel)
-        : null);
-
-    if (urlLevel) {
-      persistInfiniteHsk(urlLevel);
-      setInfinitePickerSession(false);
-      return;
-    }
-
-    if (isInfinitePickerSessionActive()) {
-      return;
-    }
-
-    const stored = readStoredInfiniteHsk();
-    if (stored) {
-      setHskLevel(stored);
-      syncUrl(stored);
-    }
-  }, [initialHsk, urlHsk, syncUrl]);
-
-  useEffect(() => {
-    if (!hskLevel) {
-      return;
-    }
-
-    let cancelled = false;
-    setLoadingBoot(true);
-    setBootError(null);
-
-    (async () => {
-      try {
-        const first = await fetchNextSlide(hskLevel);
-        if (cancelled) {
-          return;
+    const request = new AbortController();
+    const excludedIds = new Set(slides.map((slide) => slide.storyId));
+    fetchNextDistinctSlide(hskLevel, request.signal, excludedIds)
+      .then((next) => {
+        if (request.signal.aborted) return;
+        if (next) {
+          setSlides((previous) => [...previous, next]);
+        } else {
+          setError("No more distinct lessons at this level.");
         }
-        setSlides([first]);
-
-        const excludeAfterFirst = new Set([first.storyId]);
-        fetchNextDistinctSlide(hskLevel, excludeAfterFirst)
-          .then((second) => {
-            if (cancelled || !second) {
-              return;
-            }
-            setSlides((prev) => {
-              if (prev.length !== 1 || prev[0]?.storyId !== first.storyId) {
-                return prev;
-              }
-              if (prev.some((s) => s.storyId === second.storyId)) {
-                return prev;
-              }
-              return [...prev, second];
-            });
-          })
-          .catch(() => {});
-      } catch (e) {
-        if (!cancelled) {
-          setBootError(e instanceof Error ? e.message : "Something went wrong.");
-          setSlides([]);
+      })
+      .catch((cause: unknown) => {
+        if (!request.signal.aborted) {
+          setError(cause instanceof Error ? cause.message : "Could not load the next lesson.");
         }
-      } finally {
-        if (!cancelled) {
-          setLoadingBoot(false);
-        }
-      }
-    })();
+      });
 
-    return () => {
-      cancelled = true;
-    };
-  }, [hskLevel]);
+    return () => request.abort();
+  }, [error, hskLevel, needsNextLesson, slides]);
 
-  if (!hskLevel) {
-    return (
-      <div className="mx-auto w-full max-w-lg px-4 py-8">
-        <h1 className="text-center font-reading text-2xl text-[#241815]">Infinite</h1>
-        <p className="mt-2 text-center text-sm text-[#6d615b]">
-          Choose an HSK level. We surface standalone public lessons
-          {signedIn
-            ? " that reinforce vocabulary you have not practiced recently."
-            : " at random."}
-        </p>
-        <div className="mt-6 grid grid-cols-3 gap-2 sm:grid-cols-6">
-          {hskLevelValues.map((level) => (
-            <button
-              key={level}
-              type="button"
-              onClick={() => chooseLevel(level)}
-              className={cn(
-                buttonVariants({ variant: "outline" }),
-                "h-12 rounded-2xl border-[#e7d8cf] text-sm font-semibold text-[#4a3f39] hover:border-[#ea4e47]/40 hover:bg-[#fff7f5]",
-              )}
-            >
-              {getHskLabel(level)}
-            </button>
-          ))}
-        </div>
-        {!signedIn ? (
-          <p className="mt-6 text-center text-xs text-[#8a7d76]">
-            <Link href="/sign-in" className="font-medium text-[#ea4e47] hover:underline">
-              Sign in
-            </Link>{" "}
-            for vocabulary-aware picks and auto-generated lessons when nothing matches.
-          </p>
-        ) : null}
-      </div>
-    );
+  const setDominant = useCallback((index: number) => {
+    setPosition(({ furthest }) => ({ current: index, furthest: Math.max(furthest, index) }));
+  }, []);
+
+  function goToLesson(index: number) {
+    const scrollPort = scrollRef.current;
+    if (!scrollPort) return;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    scrollPort.scrollTo({ top: index * scrollPort.clientHeight, behavior: reduceMotion ? "auto" : "smooth" });
   }
 
-  if (loadingBoot && slides.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center py-20 text-sm text-[#6d615b]">
-        <span className="inline-block size-8 animate-pulse rounded-full bg-[#eadcd2]" />
-        <p className="mt-4">Loading your first lesson…</p>
-      </div>
-    );
-  }
-
-  if (bootError && slides.length === 0) {
-    return (
-      <div className="mx-auto max-w-md px-4 py-12 text-center">
-        <p className="text-sm text-[#6d615b]">{bootError}</p>
-        <div className="mt-6 flex flex-wrap justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => chooseLevel(hskLevel)}
-            className={cn(
-              buttonVariants(),
-              "rounded-full bg-[#ea4e47] text-white hover:bg-[#d63f38]",
-            )}
-          >
-            Try again
-          </button>
-          <button
-            type="button"
-            onClick={changeLevel}
-            className={cn(buttonVariants({ variant: "outline" }), "rounded-full")}
-          >
-            Change HSK
-          </button>
-        </div>
-        {!signedIn ? (
-          <p className="mt-6 text-xs text-[#8a7d76]">
-            <Link href="/sign-in" className="font-medium text-[#ea4e47] hover:underline">
-              Sign in
-            </Link>{" "}
-            to unlock more lessons when the library runs dry at this level.
-          </p>
-        ) : null}
-      </div>
-    );
-  }
-
-  const dominantStory =
-    slides.length > 0
-      ? slides[Math.min(dominantSlideIndex, slides.length - 1)]!
-      : null;
+  const atLastLesson = position.current >= slides.length - 1;
+  const currentSlide = slides[position.current];
 
   return (
-    <>
-      <div
-        ref={scrollRef}
-        className="h-[calc(100svh-5.75rem)] min-h-[280px] snap-y snap-mandatory overflow-y-auto overscroll-y-contain"
-      >
-        {slides.map((slide, index) => (
-          <SlideChrome
-            key={`${slide.storyId}-${index}`}
-            hskLevel={hskLevel}
-            slide={slide}
-            slideIndex={index}
-            onChangeLevel={changeLevel}
-            scrollRootRef={scrollRef}
-            onSlideDominant={onSlideDominant}
-            displayPreferences={displayPreferences}
+    <div className="flex min-h-[32rem] flex-col pb-2 sm:pb-4">
+      <PageHeader
+        title="Infinite"
+        className="flex-row items-center justify-between gap-2 pt-4 pb-3 sm:pt-5"
+        actions={
+          <div className="flex items-center gap-2">
+            <HskBadge level={hskLevel} />
+            <Button variant="outline" onClick={onChangeLevel}>Change level</Button>
+          </div>
+        }
+      />
+      {slides.length === 0 ? (
+        error ? (
+          <EmptyState
+            icon={<BookOpenText aria-hidden="true" />}
+            title="Couldn’t start the feed"
+            description={<span role="alert">{error}</span>}
+            action={<Button onClick={() => setError(null)}>Try again</Button>}
+            className="mt-2"
           />
-        ))}
-      </div>
-      {dominantStory ? (
-        <ReaderBottomToolbar
-          story={dominantStory.readerStory}
-          placement="fixed"
-          roundedTop
-          showPinyin={showPinyin}
-          showEnglish={showEnglish}
-          showCharacters={showCharacters}
-          setShowPinyin={setShowPinyin}
-          setShowEnglish={setShowEnglish}
-          setShowCharacters={setShowCharacters}
-        />
+        ) : (
+          <div role="status" className="mt-2 flex items-center justify-center gap-2 rounded-2xl border border-border bg-card py-12 text-sm text-muted-foreground shadow-card">
+            <Loader2 aria-hidden="true" className="size-4 animate-spin text-primary" />
+            Loading your first lesson…
+          </div>
+        )
+      ) : (
+        <div className="flex h-[calc(100svh_-_12.5rem_-_env(safe-area-inset-bottom))] min-h-96 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-card md:h-[calc(100svh_-_9.25rem)]">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-surface-sunken px-3 py-1.5 sm:px-5">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
+              <span className="text-sm font-medium tabular-nums text-ink-soft">Lesson {position.current + 1}</span>
+              {atLastLesson && !error ? (
+                <span role="status" className="text-xs text-muted-foreground">Finding the next lesson…</span>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-1">
+              <Button
+                aria-label="Previous lesson"
+                disabled={position.current === 0}
+                onClick={() => goToLesson(position.current - 1)}
+                size="icon"
+                variant="ghost"
+              >
+                <ArrowUp aria-hidden="true" className="size-4" />
+              </Button>
+              <Button
+                aria-label="Next lesson"
+                disabled={atLastLesson}
+                onClick={() => goToLesson(position.current + 1)}
+                size="icon"
+                variant="ghost"
+              >
+                <ArrowDown aria-hidden="true" className="size-4" />
+              </Button>
+            </div>
+          </div>
+
+          <div
+            ref={scrollRef}
+            aria-label="Infinite lessons"
+            role="region"
+            tabIndex={0}
+            className="scrollbar-none min-h-0 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-y-contain focus-visible:-outline-offset-2"
+          >
+            {slides.map((slide, index) => (
+              <LessonSlide
+                key={slide.storyId}
+                slide={slide}
+                index={index}
+                scrollRef={scrollRef}
+                onDominant={setDominant}
+              />
+            ))}
+          </div>
+
+          {error && atLastLesson ? (
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-t border-border px-3 py-1.5 sm:px-5">
+              <p role="status" className="text-xs text-muted-foreground">{error}</p>
+              <Button variant="ghost" onClick={() => setError(null)}>Try again</Button>
+            </div>
+          ) : null}
+
+          {currentSlide ? (
+            <div className="shrink-0 border-t border-border bg-surface-sunken pb-3 max-sm:[&>div]:px-1 max-sm:[&_button]:px-1.5">
+              <LessonReadingSettings story={currentSlide.readerStory} />
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {!signedIn && error && (slides.length === 0 || atLastLesson) ? (
+        <p className="mt-2 px-1 text-sm text-muted-foreground">
+          <Link href="/sign-in" className="inline-flex h-9 items-center rounded-full font-medium text-primary hover:underline">
+            Sign in
+          </Link>{" "}
+          for more lessons when the library runs dry.
+        </p>
       ) : null}
-    </>
+    </div>
+  );
+}
+
+function LessonReadingSettings({ story }: { story: ReaderStory }) {
+  const preferences = useReaderPreferences();
+
+  function setPreference(key: keyof typeof preferences, value: SetStateAction<boolean>) {
+    saveReaderPreference(key, typeof value === "function" ? value(preferences[key]) : value);
+  }
+
+  return (
+    <ReaderBottomToolbar
+      story={story}
+      placement="static"
+      {...preferences}
+      setShowCharacters={(value) => setPreference("showCharacters", value)}
+      setShowPinyin={(value) => setPreference("showPinyin", value)}
+      setShowEnglish={(value) => setPreference("showEnglish", value)}
+    />
   );
 }

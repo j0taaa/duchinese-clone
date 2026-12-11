@@ -1,13 +1,14 @@
+import { ArrowRight, ChevronLeft, Layers3 } from "lucide-react";
 import Link from "next/link";
-import { ChevronLeft, Layers3 } from "lucide-react";
-import { unstable_noStore as noStore } from "next/cache";
 import { notFound } from "next/navigation";
 
-import { AuthorAttribution } from "@/components/author-attribution";
 import { AppHeader } from "@/components/app-header";
+import { AuthorAttribution } from "@/components/author-attribution";
+import { HskBadge } from "@/components/hsk-badge";
+import { PageContainer, PageHeader, SectionHeader } from "@/components/page";
 import { SeriesAppendNextEpisode } from "@/components/series-append-next-episode";
 import { SeriesEpisodesList } from "@/components/series-episodes-list";
-import { Badge } from "@/components/ui/badge";
+import { StoryCover } from "@/components/story-cover";
 import { getServerSession } from "@/lib/session";
 import { getSharedSeriesAuthor } from "@/lib/series";
 import { getAccessibleSeriesBySlug, listReadStoryIdsForUser } from "@/lib/story-service";
@@ -36,24 +37,25 @@ export async function generateMetadata({ params }: SeriesPageProps) {
 }
 
 export default async function SeriesPage({ params }: SeriesPageProps) {
-  noStore();
-  const { slug } = await params;
-  const session = await getServerSession();
+  const [{ slug }, session] = await Promise.all([params, getServerSession()]);
   const [series, readStoryIds] = await Promise.all([
     getAccessibleSeriesBySlug(slug, session?.user.id),
-    session ? listReadStoryIdsForUser(session.user.id) : Promise.resolve<string[]>([]),
+    session ? listReadStoryIdsForUser(session.user.id) : Promise.resolve([]),
   ]);
 
   if (!series) {
     notFound();
   }
 
-  const seriesReadCount = readStoryIds.filter((id: string) =>
-    series.stories.some((story) => story.id === id),
-  ).length;
+  const readIds = new Set(readStoryIds);
+  const episodeCount = series.stories.length;
+  const seriesReadCount = series.stories.filter((story) => readIds.has(story.id)).length;
+  const firstUnread = series.stories.find((story) => !readIds.has(story.id));
+  const readingTarget = firstUnread ?? series.stories[0];
+  const readingLabel = !firstUnread ? "Read again" : seriesReadCount > 0 ? "Continue reading" : "Start reading";
 
-  const storyIds = series.stories.map((s) => s.id);
-  const viewCounts = storyIds.length > 0 ? await getViewCounts(storyIds) : new Map<string, number>();
+  const storyIds = series.stories.map((story) => story.id);
+  const viewCounts = storyIds.length ? await getViewCounts(storyIds) : new Map<string, number>();
   const seriesAuthor = getSharedSeriesAuthor(series.stories);
 
   const ownerId = series.stories[0]?.authorUserId;
@@ -61,78 +63,104 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
     Boolean(session?.user.id) &&
     Boolean(ownerId) &&
     ownerId === session?.user.id &&
-    series.stories.every((s) => s.authorUserId === ownerId) &&
-    !series.stories.some((s) => s.isSeeded);
+    series.stories.every((story) => story.authorUserId === ownerId && !story.isSeeded);
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top,_#fff8f5,_#f7f0e8_52%,_#f3ede4_100%)] text-[#202020]">
+    <main className="flex-1">
       <AppHeader active="library" />
+      <PageContainer className="pt-5 sm:pt-8">
+        <Link
+          href="/"
+          prefetch={false}
+          className="-ml-2 mb-3 inline-flex h-9 items-center gap-1 rounded-full px-2 text-sm font-medium text-ink-soft hover:bg-muted hover:text-foreground"
+        >
+          <ChevronLeft aria-hidden="true" className="size-4" />
+          Library
+        </Link>
 
-      <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-6 px-4 py-4 sm:gap-8 sm:px-5 sm:py-6 xl:px-6">
-        <section className="rounded-[24px] border border-white/70 bg-white/90 p-4 shadow-[0_24px_80px_-56px_rgba(92,46,24,0.38)] backdrop-blur sm:rounded-[30px] sm:p-7">
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-2 text-[0.82rem] text-[#6e625c] sm:gap-3 sm:text-sm">
-                <Link
-                  href="/"
-                  prefetch={false}
-                  className="inline-flex h-9 items-center gap-1 rounded-full border border-[#eadcd2] bg-white px-3 text-sm font-medium text-[#5a4d47] hover:bg-[#faf4ef]"
-                >
-                  <ChevronLeft className="size-4" />
-                  Library
-                </Link>
-                <span className="inline-flex items-center gap-2 rounded-full border border-[#eadcd2] bg-[#fff8f3] px-3 py-1 text-[#72584b]">
-                  <Layers3 className="size-4" />
-                  Series
-                </span>
-              </div>
+        <div className="flex flex-col gap-12 pb-8">
+          <section className="grid gap-5 rounded-2xl border border-border bg-card p-4 shadow-card sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-start sm:gap-7 sm:p-6 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-8">
+            <StoryCover
+              seed={series.slug}
+              title={series.title}
+              emoji={null}
+              className="aspect-[3/1] rounded-xl sm:aspect-[4/5]"
+            >
+              <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center text-4xl lg:text-5xl">
+                {series.emojiTitle}
+              </span>
+            </StoryCover>
+            <div className="min-w-0">
+              <PageHeader
+                className="pt-0 pb-3 sm:pt-0"
+                eyebrow={
+                  <span className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                    <HskBadge level={series.hskLevel} />
+                    <span className="inline-flex items-center gap-1.5">
+                      <Layers3 aria-hidden="true" className="size-4" />
+                      {episodeCount} {episodeCount === 1 ? "episode" : "episodes"}
+                    </span>
+                  </span>
+                }
+                title={<span lang="zh-Hans" className="font-reading wrap-break-word">{series.title}</span>}
+                description={<span className="font-medium text-ink-soft">{series.titleTranslation}</span>}
+              />
+              {series.summary ? (
+                <p className="max-w-prose text-sm leading-relaxed text-muted-foreground sm:text-base">{series.summary}</p>
+              ) : null}
+              {seriesAuthor ? (
+                <div className="mt-1">
+                  <AuthorAttribution {...seriesAuthor} />
+                </div>
+              ) : null}
 
-              <div className="space-y-2">
-                <h1 className="font-reading text-[1.7rem] text-[#241815] sm:text-4xl">
-                  {series.title}
-                </h1>
-                <p className="text-[0.92rem] text-[#5f534d] sm:text-lg">{series.titleTranslation}</p>
-                {seriesAuthor ? (
-                  <AuthorAttribution
-                    authorUserId={seriesAuthor.authorUserId}
-                    authorName={seriesAuthor.authorName}
-                  />
+              <div className="mt-5 flex flex-wrap items-end gap-x-6 gap-y-4">
+                {readingTarget ? (
+                  <Link
+                    href={`/stories/${readingTarget.slug}`}
+                    prefetch={false}
+                    className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground hover:opacity-90"
+                  >
+                    {readingLabel}
+                    <ArrowRight aria-hidden="true" className="size-4" />
+                  </Link>
                 ) : null}
-                <p className="max-w-3xl text-sm leading-6 text-[#6b5e58] sm:text-base sm:leading-7">
-                  {series.summary}
-                </p>
+                {episodeCount > 0 ? (
+                  <div className="min-w-32 max-w-56 flex-1 space-y-1.5">
+                    <p className="text-xs tabular-nums text-muted-foreground">
+                      {seriesReadCount} of {episodeCount} read
+                    </p>
+                    <div
+                      role="progressbar"
+                      aria-label="Episodes read"
+                      aria-valuemin={0}
+                      aria-valuemax={episodeCount}
+                      aria-valuenow={seriesReadCount}
+                      className="h-2 overflow-hidden rounded-full bg-muted"
+                    >
+                      <div
+                        className="h-full rounded-full bg-success"
+                        style={{ width: `${(seriesReadCount / episodeCount) * 100}%` }}
+                      />
+                    </div>
+                  </div>
+                ) : null}
               </div>
             </div>
+          </section>
 
-            <Badge
-              variant="outline"
-              className="rounded-full border-[#ead9cf] bg-[#fff9f5] px-4 py-2 text-sm font-medium text-[#72584b]"
-            >
-              {seriesReadCount}/{series.stories.length} read
-            </Badge>
-          </div>
-        </section>
-
-        <section className="space-y-3">
-          <div className="space-y-1 px-0.5">
-            <h2 className="text-lg font-semibold tracking-tight text-[#271d18] sm:text-xl">
-              Episodes
-            </h2>
-            <p className="text-xs leading-5 text-[#6d615b] sm:text-sm sm:leading-6">
-              Lessons in reading order. Tap a row to open the full reader.
-            </p>
-          </div>
-
-          <SeriesEpisodesList
-            stories={series.stories}
-            readStoryIds={readStoryIds}
-            viewCounts={viewCounts}
-            footer={
-              isSeriesOwner ? <SeriesAppendNextEpisode seriesSlug={slug} /> : undefined
-            }
-          />
-        </section>
-      </div>
+          <section>
+            <SectionHeader title="Episodes" />
+            <SeriesEpisodesList
+              stories={series.stories}
+              readIds={readIds}
+              nextStoryId={firstUnread?.id}
+              viewCounts={viewCounts}
+            />
+            {isSeriesOwner ? <SeriesAppendNextEpisode seriesSlug={slug} /> : null}
+          </section>
+        </div>
+      </PageContainer>
     </main>
   );
 }

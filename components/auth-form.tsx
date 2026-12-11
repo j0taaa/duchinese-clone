@@ -1,118 +1,99 @@
 "use client";
 
-import Link from "next/link";
 import { Loader2 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
-import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
+import { authClient } from "@/lib/auth-client";
 
-export function AuthForm({
-  mode,
-}: {
-  mode: "sign-in" | "sign-up";
-}) {
+export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const isSignUp = mode === "sign-up";
+  const submitLabel = isSignUp ? "Create account" : "Sign in";
+  const pendingLabel = isSignUp ? "Creating account…" : "Signing in…";
 
   function handleSubmit(formData: FormData) {
-    const name = String(formData.get("name") ?? "").trim();
-    const email = String(formData.get("email") ?? "").trim();
-    const password = String(formData.get("password") ?? "");
-
+    const submittedName = String(formData.get("name") ?? "").trim();
+    const submittedEmail = String(formData.get("email") ?? "").trim();
+    const submittedPassword = String(formData.get("password") ?? "");
     setError(null);
 
     startTransition(async () => {
-      const result =
-        mode === "sign-up"
+      try {
+        const result = isSignUp
           ? await authClient.signUp.email({
-              name,
-              email,
-              password,
+              name: submittedName,
+              email: submittedEmail,
+              password: submittedPassword,
             })
           : await authClient.signIn.email({
-              email,
-              password,
+              email: submittedEmail,
+              password: submittedPassword,
               rememberMe: true,
             });
 
-      if (result.error) {
-        setError(result.error.message ?? "Authentication failed.");
-        return;
-      }
+        if (result.error) {
+          setError(result.error.message ?? "Authentication failed.");
+          return;
+        }
 
-      router.push("/my-library");
-      router.refresh();
+        router.push("/my-library");
+        router.refresh();
+      } catch {
+        setError("Could not connect to HanziLane. Please try again.");
+      }
     });
   }
 
   return (
-    <section className="rounded-[24px] border border-[#ecdcd2] bg-white p-5 shadow-[0_24px_70px_-52px_rgba(92,46,24,0.34)] sm:rounded-[32px] sm:p-8">
-      <div className="space-y-2">
-        <h2 className="text-xl font-semibold tracking-tight text-[#241815] sm:text-2xl">
-          {mode === "sign-up" ? "Create your account" : "Welcome back"}
-        </h2>
-        <p className="text-sm leading-6 text-[#6d615b]">
-          {mode === "sign-up"
-            ? "Use email and password to save stories to your own library."
-            : "Sign in to access your stories and generation settings."}
-        </p>
-      </div>
-
-      <form action={handleSubmit} className="mt-6 space-y-4">
-        {mode === "sign-up" ? (
+    <>
+      <form action={handleSubmit} aria-label={isSignUp ? "Create an account" : "Sign in"}>
+        <fieldset disabled={isPending} className="min-w-0 space-y-4">
+          {isSignUp ? (
+            <Field label="Name" name="name" type="text" autoComplete="name" value={name} onChange={setName} />
+          ) : null}
+          <Field label="Email" name="email" type="email" autoComplete="email" value={email} onChange={setEmail} />
           <Field
-            label="Name"
-            name="name"
-            type="text"
-            placeholder="Lin"
-            required
+            label="Password"
+            name="password"
+            type="password"
+            autoComplete={isSignUp ? "new-password" : "current-password"}
+            hint={isSignUp ? "Use at least 8 characters." : undefined}
+            value={password}
+            onChange={setPassword}
           />
-        ) : null}
-        <Field
-          label="Email"
-          name="email"
-          type="email"
-          placeholder="you@example.com"
-          required
-        />
-        <Field
-          label="Password"
-          name="password"
-          type="password"
-          placeholder="At least 8 characters"
-          required
-        />
 
-        {error ? (
-          <div className="rounded-2xl border border-[#f2c2bc] bg-[#fff2f0] px-4 py-3 text-sm text-[#a03d34]">
-            {error}
-          </div>
-        ) : null}
+          {error ? (
+            <p role="alert" className="wrap-break-word rounded-xl bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
 
-        <Button
-          type="submit"
-          size="lg"
-          className="h-12 w-full rounded-2xl bg-[#ea4e47] text-white hover:bg-[#dd433d]"
-        >
-          {isPending ? <Loader2 className="size-4 animate-spin" /> : null}
-          {mode === "sign-up" ? "Create account" : "Sign in"}
-        </Button>
+          <Button type="submit" size="lg" disabled={isPending} className="h-11 w-full hover:opacity-90">
+            {isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+            {isPending ? pendingLabel : submitLabel}
+          </Button>
+        </fieldset>
       </form>
 
-      <p className="mt-5 text-sm text-[#72655e]">
-        {mode === "sign-up" ? "Already have an account?" : "Need an account?"}{" "}
+      <p className="mt-3 text-center text-sm text-muted-foreground">
+        {isSignUp ? "Already have an account?" : "New to HanziLane?"}{" "}
         <Link
-          href={mode === "sign-up" ? "/sign-in" : "/sign-up"}
+          href={isSignUp ? "/sign-in" : "/sign-up"}
           prefetch={false}
-          className="font-semibold text-[#d34d43]"
+          className="inline-flex min-h-9 items-center rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:ring-4 focus-visible:ring-ring/20"
         >
-          {mode === "sign-up" ? "Sign in" : "Create one"}
+          {isSignUp ? "Sign in" : "Create an account"}
         </Link>
       </p>
-    </section>
+    </>
   );
 }
 
@@ -120,25 +101,36 @@ function Field({
   label,
   name,
   type,
-  placeholder,
-  required,
+  autoComplete,
+  hint,
+  value,
+  onChange,
 }: {
   label: string;
   name: string;
-  type: string;
-  placeholder: string;
-  required?: boolean;
+  type: "text" | "email" | "password";
+  autoComplete: string;
+  hint?: string;
+  value: string;
+  onChange: (value: string) => void;
 }) {
+  const id = `auth-${name}`;
+
   return (
-    <label className="block space-y-2">
-      <span className="text-sm font-medium text-[#4f433d]">{label}</span>
+    <div className="space-y-1.5">
+      <label htmlFor={id} className="block text-sm font-medium">{label}</label>
       <input
+        id={id}
         name={name}
         type={type}
-        placeholder={placeholder}
-        required={required}
-        className="h-12 w-full rounded-2xl border border-[#e4d8cf] bg-[#fcfaf7] px-4 text-sm text-[#241815] outline-none transition-colors placeholder:text-[#9e928b] focus:border-[#d8b1a6]"
+        autoComplete={autoComplete}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        required
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        className="h-11 w-full min-w-0 rounded-xl border border-input bg-surface-sunken px-3 text-base outline-none transition-[border-color,box-shadow] focus:border-ring focus:ring-4 focus:ring-ring/20 disabled:opacity-60"
       />
-    </label>
+      {hint ? <p id={`${id}-hint`} className="text-sm text-muted-foreground">{hint}</p> : null}
+    </div>
   );
 }

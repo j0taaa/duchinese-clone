@@ -1,6 +1,6 @@
 import "dotenv/config";
 
-import { seedStories } from "@/lib/stories";
+import { seedStories } from "@/lib/seed-stories";
 import { seedStarterStories } from "@/lib/story-service";
 
 async function main() {

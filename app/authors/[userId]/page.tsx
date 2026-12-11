@@ -1,12 +1,14 @@
+import { ChevronLeft, LibraryBig } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
-import { unstable_noStore as noStore } from "next/cache";
 import { notFound } from "next/navigation";
 
 import { AppHeader } from "@/components/app-header";
+import { EmptyState, PageContainer, PageHeader, SectionHeader } from "@/components/page";
 import { SeriesCard } from "@/components/series-card";
 import { StoryCard } from "@/components/story-card";
-import { getServerSession } from "@/lib/session";
 import { partitionStoriesIntoSeriesAndStandalone } from "@/lib/series";
+import { getServerSession } from "@/lib/session";
 import {
   getPublicAuthorProfile,
   listReadStoryIdsForUser,
@@ -36,9 +38,7 @@ export async function generateMetadata({ params }: AuthorPageProps) {
 }
 
 export default async function AuthorProfilePage({ params }: AuthorPageProps) {
-  noStore();
-  const { userId } = await params;
-  const session = await getServerSession();
+  const [{ userId }, session] = await Promise.all([params, getServerSession()]);
   const data = await getPublicAuthorProfile(userId);
 
   if (!data) {
@@ -46,121 +46,101 @@ export default async function AuthorProfilePage({ params }: AuthorPageProps) {
   }
 
   const { user, stories } = data;
-  const readStoryIds = session
-    ? await listReadStoryIdsForUser(session.user.id)
-    : [];
-
-  const { series: authorSeries, standalone } =
-    partitionStoriesIntoSeriesAndStandalone(stories);
-
-  const storyViewCounts =
-    stories.length > 0 ? await getViewCounts(stories.map((s) => s.id)) : new Map();
-
-  const hasSeries = authorSeries.length > 0;
-  const hasStandalone = standalone.length > 0;
-  const hasAny = hasSeries || hasStandalone;
+  const [readStoryIds, storyViewCounts] = await Promise.all([
+    session ? listReadStoryIdsForUser(session.user.id) : Promise.resolve([]),
+    stories.length ? getViewCounts(stories.map((story) => story.id)) : Promise.resolve(new Map<string, number>()),
+  ]);
+  const readIds = new Set(readStoryIds);
+  const { series: authorSeries, standalone } = partitionStoriesIntoSeriesAndStandalone(stories);
+  const initials = user.name
+    .trim()
+    .split(/\s+/u)
+    .slice(0, 2)
+    .map((word) => Array.from(word)[0])
+    .join("")
+    .toUpperCase();
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top,_#fff8f5,_#f7f0e8_52%,_#f3ede4_100%)] text-[#202020]">
+    <main className="flex-1">
       <AppHeader active="library" />
-      <div className="mx-auto w-full max-w-[1400px] px-4 py-8 sm:px-6 sm:py-10 xl:px-10">
-        <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
+      <PageContainer className="pt-5 sm:pt-8">
+        <Link
+          href="/"
+          prefetch={false}
+          className="-ml-2 mb-3 inline-flex h-9 items-center gap-1 rounded-full px-2 text-sm font-medium text-ink-soft hover:bg-muted hover:text-foreground"
+        >
+          <ChevronLeft aria-hidden="true" className="size-4" />
+          Library
+        </Link>
+
+        <div className="mb-12 flex min-w-0 flex-wrap items-center gap-4 rounded-2xl border border-border bg-card p-4 shadow-card sm:gap-6 sm:p-6">
           {user.image ? (
-            <img
+            <Image
               src={user.image}
               alt=""
-              className="size-16 shrink-0 rounded-full border border-[#eadcd2] bg-white object-cover shadow-sm sm:size-20"
+              unoptimized
+              width={80}
+              height={80}
+              className="size-16 shrink-0 rounded-full border border-border bg-muted object-cover sm:size-20"
             />
           ) : (
-            <div className="flex size-16 shrink-0 items-center justify-center rounded-full border border-[#eadcd2] bg-[#fff3ef] text-xl font-semibold text-[#d14f43] sm:size-20 sm:text-2xl">
-              {user.name.slice(0, 1).toUpperCase()}
+            <div aria-hidden="true" className="flex size-16 shrink-0 items-center justify-center rounded-full bg-accent text-xl font-semibold text-accent-foreground sm:size-20 sm:text-2xl">
+              {initials}
             </div>
           )}
-          <div className="min-w-0 space-y-2">
-            <h1 className="text-2xl font-semibold tracking-tight text-[#241815] sm:text-3xl">
-              {user.name}
-            </h1>
-            <p className="text-sm leading-6 text-[#6f625c]">
-              Public lessons on HanziLane. Private lessons stay on the author&apos;s account only.
-            </p>
-            <Link
-              href="/"
-              prefetch={false}
-              className="inline-flex text-sm font-medium text-[#c66052] underline-offset-2 hover:underline"
-            >
-              Back to library
-            </Link>
-          </div>
+          <PageHeader
+            className="min-w-0 flex-1 py-0 sm:pt-0"
+            title={<span className="wrap-break-word">{user.name}</span>}
+            description={
+              <span className="tabular-nums">
+                {stories.length.toLocaleString()} public {stories.length === 1 ? "lesson" : "lessons"}
+              </span>
+            }
+          />
         </div>
 
-        {!hasAny ? (
-          <section className="space-y-4">
-            <h2 className="text-lg font-semibold text-[#241815] sm:text-xl">Public library</h2>
-            <div className="rounded-[24px] border border-dashed border-[#e0d3ca] bg-white/80 px-6 py-12 text-center text-sm text-[#6f625c]">
-              This reader hasn&apos;t published any public lessons yet.
-            </div>
-          </section>
-        ) : (
-          <div className="space-y-10">
-            {hasSeries ? (
-              <section className="space-y-3">
-                <div className="space-y-1">
-                  <h2 className="text-lg font-semibold tracking-tight text-[#271d18] sm:text-xl">
-                    Public series
-                  </h2>
-                  <p className="text-xs leading-5 text-[#6d615b] sm:text-sm sm:leading-6">
-                    Multi-episode collections. Open a card to read in order.
-                  </p>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                  {authorSeries.map((entry) => {
-                    const totalViews = entry.stories.reduce(
+        <div className="flex flex-col gap-12 pb-8">
+          {authorSeries.length ? (
+            <section>
+              <SectionHeader title="Series" />
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                {authorSeries.map((series) => (
+                  <SeriesCard
+                    key={series.slug}
+                    series={series}
+                    readCount={series.stories.filter((story) => readIds.has(story.id)).length}
+                    totalViews={series.stories.reduce(
                       (sum, story) => sum + (storyViewCounts.get(story.id) ?? 0),
                       0,
-                    );
-                    return (
-                      <SeriesCard
-                        key={entry.slug}
-                        series={entry}
-                        readCount={
-                          entry.stories.filter((story) => readStoryIds.includes(story.id)).length
-                        }
-                        totalViews={totalViews}
-                      />
-                    );
-                  })}
-                </div>
-              </section>
-            ) : null}
+                    )}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
 
-            {hasStandalone ? (
-              <section className="space-y-3">
-                <div className="space-y-1">
-                  <h2 className="text-lg font-semibold tracking-tight text-[#271d18] sm:text-xl">
-                    {hasSeries ? "Single lessons" : "Public lessons"}
-                  </h2>
-                  <p className="text-xs leading-5 text-[#6d615b] sm:text-sm sm:leading-6">
-                    {hasSeries
-                      ? "Stand-alone readings not part of a series above."
-                      : "Individual lessons you can open directly."}
-                  </p>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                  {standalone.map((story) => (
-                    <StoryCard
-                      key={story.id}
-                      story={story}
-                      showAuthor={false}
-                      isRead={readStoryIds.includes(story.id)}
-                      viewCount={storyViewCounts.get(story.id)}
-                    />
-                  ))}
-                </div>
-              </section>
-            ) : null}
-          </div>
-        )}
-      </div>
+          {standalone.length ? (
+            <section>
+              <SectionHeader title={authorSeries.length > 0 ? "Standalone lessons" : "Public lessons"} />
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {standalone.map((story) => (
+                  <StoryCard
+                    key={story.id}
+                    story={story}
+                    showAuthor={false}
+                    isRead={readIds.has(story.id)}
+                    viewCount={storyViewCounts.get(story.id)}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          {stories.length === 0 ? (
+            <EmptyState icon={<LibraryBig aria-hidden="true" />} title="No public lessons yet" />
+          ) : null}
+        </div>
+      </PageContainer>
     </main>
   );
 }

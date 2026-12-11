@@ -4,3 +4,7 @@ node_modules
 .local-pgdata
 .local-postgres
 npm-debug.log*
+mobile-app
+.env*
+!.env.example
+*.md

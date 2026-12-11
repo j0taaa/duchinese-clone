@@ -10,12 +10,12 @@ export function AuthorAttribution({
   prefix?: string;
 }) {
   return (
-    <p className="text-[0.82rem] leading-6 text-[#6e625c] sm:text-sm">
-      <span className="text-[#9b8e87]">{prefix}</span>
+    <p className="text-sm text-muted-foreground">
+      {prefix}
       <Link
         href={`/authors/${authorUserId}`}
         prefetch={false}
-        className="font-medium text-[#c66052] underline-offset-2 hover:underline"
+        className="inline-flex min-h-9 items-center rounded-md font-medium text-primary underline-offset-4 hover:underline"
       >
         {authorName}
       </Link>

@@ -1,11 +1,11 @@
-const CACHE_NAME = "hanzilane-v1";
+const CACHE_NAME = "hanzilane-v2";
 const APP_SHELL = [
   "/",
   "/vocabulary",
   "/manifest.webmanifest",
   "/icon-192.png",
   "/icon-512.png",
-  "/icon.svg",
+  "/icon.png",
 ];
 
 self.addEventListener("install", (event) => {

@@ -1,4 +1,3 @@
-import { unstable_noStore as noStore } from "next/cache";
 import { notFound } from "next/navigation";
 
 import { AppHeader } from "@/components/app-header";
@@ -12,6 +11,7 @@ import {
   listReadStoryIdsForUser,
   markStoryRead,
 } from "@/lib/story-service";
+import { trackView } from "@/lib/view-buffer";
 
 type StoryPageProps = {
   params: Promise<{
@@ -36,7 +36,6 @@ export async function generateMetadata({ params }: StoryPageProps) {
 }
 
 export default async function StoryPage({ params }: StoryPageProps) {
-  noStore();
   const { slug } = await params;
   const session = await getServerSession();
   const [story, stories] = await Promise.all([
@@ -53,27 +52,21 @@ export default async function StoryPage({ params }: StoryPageProps) {
     await markStoryRead(session.user.id, story.id);
   }
 
-  fetch("/api/views/story", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ storyId: story.id }),
-  }).catch(() => {});
-
   const readStoryIds = session
     ? await listReadStoryIdsForUser(session.user.id)
     : [];
 
+  trackView(story.id);
+
   return (
-    <div className="min-h-screen">
-      <div className="hidden md:block">
-        <AppHeader active="library" />
-      </div>
+    <>
+      <AppHeader active="library" mobileTabs={false} />
       <ReaderLayout
         stories={stories}
         story={buildReaderStory(story)}
         series={series}
         readStoryIds={readStoryIds}
       />
-    </div>
+    </>
   );
 }
