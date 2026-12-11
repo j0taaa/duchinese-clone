@@ -63,7 +63,7 @@ export function NavLinks({
               prefetch={false}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-all [&_svg]:size-4",
+                "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-sm lg:px-3.5 font-medium transition-all [&_svg]:size-4",
                 isActive
                   ? "bg-surface text-foreground shadow-card"
                   : "text-muted-foreground hover:text-foreground",

@@ -2,6 +2,7 @@ import "server-only";
 
 import { generateStoryWithModel } from "@/lib/ai";
 import { AiGenerationError } from "@/lib/ai-generation-error";
+import type { AiTier } from "@/lib/generated/prisma/enums";
 import { withAiGeneration } from "@/lib/ai-quota";
 import { buildStoryTopicViaWordBankAndLlm } from "@/lib/story-topic-pipeline";
 import { lookupWord } from "@/lib/dictionary";
@@ -41,6 +42,7 @@ export type InfiniteFeedNextResult =
       code: "NO_STORIES" | "GENERATION_FAILED" | "INVALID_HSK";
       status?: number;
       resetAt?: Date;
+      neededCoins?: number;
     };
 
 async function tryVocabMatchedStory(input: {
@@ -77,6 +79,7 @@ async function tryVocabMatchedStory(input: {
 async function generateFallbackStory(input: {
   userId: string;
   hskLevel: HskLevel;
+  tier: AiTier;
 }): Promise<AppStory> {
   const stats = await getVocabularyReadStatsForUser(input.userId);
   const ranked = rankVocabularyByStaleness(
@@ -108,7 +111,7 @@ async function generateFallbackStory(input: {
     };
   });
 
-  return withAiGeneration(input.userId, async (generation) => {
+  return withAiGeneration(input.userId, { tier: input.tier, action: "story" }, async (generation) => {
     const topic = await buildStoryTopicViaWordBankAndLlm(generation, input.hskLevel);
     const generated = await generateStoryWithModel(generation, {
       topic,
@@ -147,6 +150,7 @@ async function generateFallbackStory(input: {
 export async function resolveNextInfiniteStory(input: {
   userId: string | null;
   hskLevel: HskLevel;
+  tier: AiTier;
 }): Promise<InfiniteFeedNextResult> {
   if (!input.userId) {
     const story = await findRandomUnreadPublicStory(input);
@@ -178,22 +182,24 @@ export async function resolveNextInfiniteStory(input: {
     const story = await generateFallbackStory({
       userId: input.userId,
       hskLevel: input.hskLevel,
+      tier: input.tier,
     });
     return { ok: true, mode: "generated", story };
   } catch (error) {
-    if (error instanceof AiGenerationError && (error.status === 429 || error.status === 503)) {
+    if (error instanceof AiGenerationError && (input.tier !== "free" || error.status === 429 || error.status === 503)) {
       return {
         ok: false,
         error: error.message,
         code: "GENERATION_FAILED",
         status: error.status,
         resetAt: error.resetAt,
+        neededCoins: error.neededCoins,
       };
     }
     if (!(error instanceof AiGenerationError)) {
       console.error("Infinite feed generation failed", error);
     }
-    const randomUnread = await findRandomUnreadPublicStory(input);
+    const randomUnread = input.tier === "free" && await findRandomUnreadPublicStory(input);
     if (randomUnread) {
       return { ok: true, mode: "random", story: randomUnread };
     }

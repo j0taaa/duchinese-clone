@@ -4,6 +4,7 @@ import { z } from "zod";
 import { generateSeriesWithModel, generateStoryWithModel } from "@/lib/ai";
 import { AiGenerationError } from "@/lib/ai-generation-error";
 import { generationErrorResponse, readGenerationJson } from "@/lib/ai-generation-http";
+import { aiTierSchema } from "@/lib/ai-tiers";
 import { withAiGeneration } from "@/lib/ai-quota";
 import { buildStoryTopicViaWordBankAndLlm } from "@/lib/story-topic-pipeline";
 import {
@@ -22,6 +23,7 @@ import { slugify } from "@/shared/content-utils";
 import { MAX_GENERATION_TOPIC_LENGTH } from "@/shared/generation-limits";
 
 const generateSchema = z.object({
+  tier: aiTierSchema,
   creationMode: z.enum(["story", "series"]).optional().default("story"),
   topic: z.string().trim()
     .max(MAX_GENERATION_TOPIC_LENGTH, `Topics can be up to ${MAX_GENERATION_TOPIC_LENGTH} characters long.`)
@@ -54,7 +56,7 @@ export async function handleStoryGeneration(request: Request, userId: string) {
         })
       : [];
 
-    return await withAiGeneration(userId, async (generation) => {
+    return await withAiGeneration(userId, { tier: input.tier, action: input.creationMode }, async (generation) => {
       const topic = input.topic || await buildStoryTopicViaWordBankAndLlm(generation, input.hskLevel);
       const storyLevel = mapHskLevelToStoryLevel(input.hskLevel);
 
