@@ -2,6 +2,7 @@ import { ArrowRight, Sparkles } from "lucide-react";
 import Link from "next/link";
 
 import { EmptyState, SectionHeader } from "@/components/page";
+import type { AiQuota } from "@/lib/ai-quota";
 import {
   DEFAULT_OPENROUTER_CHAT_URL,
   DEFAULT_OPENROUTER_MODEL,
@@ -17,9 +18,11 @@ function formatInt(value: number | null) {
 export function ProfileAiUsage({
   summary,
   recent,
+  quota,
 }: {
   summary: AiUsageProfileSummary;
   recent: AiUsageProfileRow[];
+  quota: AiQuota;
 }) {
   const model = getOpenRouterModel();
   const chatUrl = getOpenRouterChatUrl();
@@ -27,7 +30,7 @@ export function ProfileAiUsage({
     model === DEFAULT_OPENROUTER_MODEL && chatUrl === DEFAULT_OPENROUTER_CHAT_URL;
 
   const stats = [
-    { label: "Generations", value: formatInt(summary.generationCount) },
+    { label: "Available today", value: `${quota.remaining} / ${quota.userLimit}` },
     { label: "Total tokens", value: formatInt(summary.totalTokens) },
     {
       label: "Prompt / completion tokens",
@@ -52,6 +55,8 @@ export function ProfileAiUsage({
             </div>
           ))}
         </dl>
+
+        <p className="text-sm text-muted-foreground">Daily generation limits reset at midnight UTC.</p>
 
         <div className="min-w-0 border-t border-border pt-5">
           <h3 className="text-base font-semibold">Active model</h3>
@@ -82,7 +87,7 @@ export function ProfileAiUsage({
                       <span className="wrap-break-word">{row.story.titleTranslation}</span>
                     </Link>
                   ) : (
-                    <p className="text-sm font-medium">Generation</p>
+                    <p className="text-sm font-medium">Provider request</p>
                   )}
                   <time dateTime={row.createdAt.toISOString()} className="text-xs tabular-nums text-muted-foreground">
                     {row.createdAt.toLocaleString()}

@@ -16,8 +16,10 @@ import { useEffect, useState, useTransition } from "react";
 import { HskBadge } from "@/components/hsk-badge";
 import { EmptyState, SectionHeader } from "@/components/page";
 import { Button, buttonVariants } from "@/components/ui/button";
+import type { AiQuota } from "@/lib/ai-quota";
 import { getHskLabel, hskLevelValues, type AppStory, type HskLevel } from "@/lib/stories";
 import { cn } from "@/lib/utils";
+import { MAX_GENERATION_TOPIC_LENGTH } from "@/shared/generation-limits";
 
 const promptSuggestions = [
   { label: "Study café", prompt: "Two classmates trying to find a quiet cafe to study in." },
@@ -67,7 +69,13 @@ type ReviewCharacter = {
 
 type ReviewResult = { nonce: number; characters: ReviewCharacter[]; error?: string };
 
-export function GenerateStudio({ recentStories }: { recentStories: AppStory[] }) {
+export function GenerateStudio({
+  recentStories,
+  quota,
+}: {
+  recentStories: AppStory[];
+  quota: AiQuota;
+}) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -165,6 +173,7 @@ export function GenerateStudio({ recentStories }: { recentStories: AppStory[] })
 
         if (!response.ok) {
           setError(data.error ?? "Failed to generate.");
+          router.refresh();
           return;
         }
 
@@ -183,8 +192,10 @@ export function GenerateStudio({ recentStories }: { recentStories: AppStory[] })
         }
 
         setError("HanziLane didn’t receive a story to open.");
+        router.refresh();
       } catch {
         setError("Could not complete the generation request. Please try again.");
+        router.refresh();
       }
     });
   }
@@ -270,6 +281,7 @@ export function GenerateStudio({ recentStories }: { recentStories: AppStory[] })
                   </label>
                   <textarea
                     id="story-topic"
+                    maxLength={MAX_GENERATION_TOPIC_LENGTH}
                     value={topic}
                     onChange={(event) => setTopic(event.target.value)}
                     placeholder="Describe a scene, setting, or subject…"
@@ -406,6 +418,9 @@ export function GenerateStudio({ recentStories }: { recentStories: AppStory[] })
               </div>
             </dl>
             <div className="space-y-2 border-t border-border pt-4">
+              <p className="text-sm tabular-nums text-muted-foreground">
+                {quota.remaining} of {quota.userLimit} generations available today. Resets at midnight UTC.
+              </p>
               <Button type="submit" size="lg" disabled={isPending} className="h-11 w-full hover:opacity-90">
                 {isPending ? (
                   <Loader2 className="animate-spin" aria-hidden="true" />

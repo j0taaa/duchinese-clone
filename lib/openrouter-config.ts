@@ -1,3 +1,5 @@
+import { AiGenerationError } from "@/lib/ai-generation-error";
+
 /**
  * Server-side OpenRouter settings. Keys must never be exposed to the client.
  */
@@ -25,7 +27,7 @@ export function getOpenRouterIdeaModel(): string {
 export function requireOpenRouterApiKey(): string {
   const key = process.env.OPENROUTER_API_KEY?.trim();
   if (!key) {
-    throw new Error("OPENROUTER_API_KEY is not configured on the server.");
+    throw new AiGenerationError(503, "AI generation is unavailable because the server has no OpenRouter API key.");
   }
   return key;
 }

@@ -45,6 +45,7 @@ model User {
   storyReads    StoryRead[]
   vocabularyReads VocabularyRead[]
   aiUsageEvents AiUsageEvent[]
+  aiGenerationRequests AiGenerationRequest[]
 
   @@map("user")
 }
@@ -129,8 +130,22 @@ model Story {
 
   @@index([visibility, createdAt(sort: Desc)])
   @@index([authorUserId, createdAt(sort: Desc)])
-  @@index([seriesGroupSlug, seriesEpisode])
+  @@unique([seriesGroupSlug, seriesEpisode])
   @@map("story")
+}
+
+model AiGenerationRequest {
+  id          String         @id @default(cuid())
+  userId      String?
+  createdAt   DateTime       @default(now())
+  activeUntil DateTime?
+  user        User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  usageEvents AiUsageEvent[]
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([userId, activeUntil])
+  @@map("ai_generation_request")
 }
 
 model AiUsageEvent {
@@ -144,12 +159,15 @@ model AiUsageEvent {
   /// OpenRouter-reported cost (credits), when present
   costCredits       Decimal? @db.Decimal(18, 8)
   providerRequestId String?
+  generationRequestId String?
+  generationRequest AiGenerationRequest? @relation(fields: [generationRequestId], references: [id], onDelete: SetNull)
   createdAt         DateTime @default(now())
   user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   story             Story?   @relation(fields: [storyId], references: [id], onDelete: SetNull)
 
   @@index([userId, createdAt(sort: Desc)])
   @@index([storyId])
+  @@index([generationRequestId])
   @@map("ai_usage_event")
 }
 

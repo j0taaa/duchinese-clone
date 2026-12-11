@@ -1,6 +1,8 @@
 import "server-only";
 
 import { generateStoryWithModel } from "@/lib/ai";
+import { AiGenerationError } from "@/lib/ai-generation-error";
+import { withAiGeneration } from "@/lib/ai-quota";
 import { buildStoryTopicViaWordBankAndLlm } from "@/lib/story-topic-pipeline";
 import { findStoryIdsByIndexedTerm } from "@/lib/story-hanzi-index";
 import { lookupWord } from "@/lib/dictionary";
@@ -48,6 +50,8 @@ export type InfiniteFeedNextResult =
       ok: false;
       error: string;
       code: "NO_STORIES" | "GENERATION_FAILED" | "INVALID_HSK";
+      status?: number;
+      resetAt?: Date;
     };
 
 async function pickUnreadStandaloneAtHsk(input: {
@@ -137,47 +141,39 @@ async function generateFallbackStory(input: {
     };
   });
 
-  const { topic } = await buildStoryTopicViaWordBankAndLlm({
-    userId: input.userId,
-    hskLevel: input.hskLevel,
-  });
-  const { story: generated, model, usage } = await generateStoryWithModel({
-    topic,
-    hskLevel: input.hskLevel,
-    type: "story",
-    length: "short",
-    focusCharacters,
-  });
+  return withAiGeneration(input.userId, async (generation) => {
+    const topic = await buildStoryTopicViaWordBankAndLlm(generation, input.hskLevel);
+    const generated = await generateStoryWithModel(generation, {
+      topic,
+      hskLevel: input.hskLevel,
+      type: "story",
+      length: "short",
+      focusCharacters,
+    });
 
-  const baseSlug =
-    slugify(generated.titleTranslation) ||
-    slugify(generated.title) ||
-    `story-${Date.now()}`;
+    const baseSlug =
+      slugify(generated.titleTranslation) ||
+      slugify(generated.title) ||
+      `story-${Date.now()}`;
 
-  return createGeneratedStory({
-    userId: input.userId,
-    slug: `${baseSlug}-${Date.now().toString().slice(-5)}`,
-    title: generated.title,
-    titleTranslation: generated.titleTranslation,
-    summary: generated.summary,
-    excerpt: generated.excerpt,
-    hanziText: generated.hanziText,
-    pinyinText: generated.pinyinText,
-    englishTranslation: generated.englishTranslation,
-    sections: generated.sections,
-    type: "story",
-    hskLevel: input.hskLevel,
-    level: mapHskLevelToStoryLevel(input.hskLevel),
-    visibility: "public_user",
-    lessonLength: "short",
-    aiUsage: {
-      model,
-      promptTokens: usage.promptTokens,
-      completionTokens: usage.completionTokens,
-      totalTokens: usage.totalTokens,
-      costCredits: usage.costCredits,
-      providerRequestId: usage.providerRequestId,
-    },
+    return createGeneratedStory({
+      userId: input.userId,
+      slug: `${baseSlug}-${Date.now().toString().slice(-5)}`,
+      title: generated.title,
+      titleTranslation: generated.titleTranslation,
+      summary: generated.summary,
+      excerpt: generated.excerpt,
+      hanziText: generated.hanziText,
+      pinyinText: generated.pinyinText,
+      englishTranslation: generated.englishTranslation,
+      sections: generated.sections,
+      type: "story",
+      hskLevel: input.hskLevel,
+      level: mapHskLevelToStoryLevel(input.hskLevel),
+      visibility: "public_user",
+      lessonLength: "short",
+      generationRequestId: generation.id,
+    });
   });
 }
 
@@ -231,14 +227,17 @@ export async function resolveNextInfiniteStory(input: {
     });
     return { ok: true, mode: "generated", story };
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Failed to generate a story.";
-    if (message.includes("OPENROUTER_API_KEY")) {
+    if (error instanceof AiGenerationError && (error.status === 429 || error.status === 503)) {
       return {
         ok: false,
-        error: "AI generation is not configured on this server.",
+        error: error.message,
         code: "GENERATION_FAILED",
+        status: error.status,
+        resetAt: error.resetAt,
       };
+    }
+    if (!(error instanceof AiGenerationError)) {
+      console.error("Infinite feed generation failed", error);
     }
     const randomUnread = await pickUnreadStandaloneAtHsk({ standaloneHsk, readSet });
     if (randomUnread) {
@@ -246,7 +245,10 @@ export async function resolveNextInfiniteStory(input: {
     }
     return {
       ok: false,
-      error: message,
+      error: error instanceof AiGenerationError
+        ? error.message
+        : "Failed to generate a story. Please try again.",
+      status: error instanceof AiGenerationError ? error.status : undefined,
       code: "GENERATION_FAILED",
     };
   }
