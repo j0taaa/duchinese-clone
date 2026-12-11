@@ -5,13 +5,13 @@ import type { LessonLength } from "@/lib/story-length-standards";
 import { syncStoryHanziIndex } from "@/lib/story-hanzi-index";
 import { getStoryEmojiTitle } from "@/lib/story-labels";
 import { getSeriesBySlug, getSeriesForStory, hydrateSeries } from "@/lib/series";
+import { seedStories } from "@/lib/seed-stories";
 import { slugify } from "@/shared/content-utils";
 import {
   type AppStory,
   type HskLevel,
   hskLevelValues,
   type SeedStory,
-  seedStories,
   storySectionsSchema,
   type StoryLevel,
   type StoryType,
