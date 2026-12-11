@@ -1,14 +1,12 @@
 "use client";
 
 import { Loader2, LogOut } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 
 export function SignOutButton() {
-  const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -22,8 +20,14 @@ export function SignOutButton() {
           setError(result.error.message ?? "Could not sign out. Please try again.");
           return;
         }
-        router.push("/");
-        router.refresh();
+        // Remove caches written by the old worker while preserving the static offline page.
+        if ("caches" in window) {
+          await caches.keys().then(async (keys) => {
+            const legacyCaches = keys.filter((key) => /^hanzilane-v\d+$/.test(key));
+            await Promise.all(legacyCaches.map((key) => caches.delete(key)));
+          }).catch(() => undefined);
+        }
+        window.location.replace("/");
       } catch {
         setError("Could not sign out. Please try again.");
       }

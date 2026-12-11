@@ -8,3 +8,5 @@ mobile-app
 .env*
 !.env.example
 *.md
+lib/generated/prisma
+*.tsbuildinfo
