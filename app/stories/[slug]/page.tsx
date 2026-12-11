@@ -8,7 +8,7 @@ import { getSeriesForStory } from "@/lib/series";
 import { getServerSession } from "@/lib/session";
 import {
   getAccessibleStoryBySlug,
-  getStoryListForReader,
+  listVisibleStorySummaries,
   listReadStoryIdsForUser,
 } from "@/lib/story-service";
 
@@ -39,7 +39,7 @@ export default async function StoryPage({ params }: StoryPageProps) {
   const session = await getServerSession();
   const [story, stories] = await Promise.all([
     getAccessibleStoryBySlug(slug, session?.user.id),
-    getStoryListForReader(session?.user.id),
+    listVisibleStorySummaries(session?.user.id),
   ]);
 
   if (!story) {

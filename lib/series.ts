@@ -1,8 +1,8 @@
 import { getHighestHskLevel } from "@/lib/hsk";
-import { type AppStory, type HskLevel } from "@/lib/stories";
+import { type AppStory, type HskLevel, type StorySummary } from "@/lib/stories";
 import { getStoryEmojiTitle } from "@/lib/story-labels";
 
-export type AppSeries = {
+export type AppSeries<TStory extends StorySummary = AppStory> = {
   slug: string;
   title: string;
   titleTranslation: string;
@@ -10,7 +10,7 @@ export type AppSeries = {
   coverHanzi: string;
   emojiTitle: string;
   storySlugs: string[];
-  stories: AppStory[];
+  stories: TStory[];
   hskLevel: HskLevel;
 };
 
@@ -37,8 +37,12 @@ const seedSeries: SeedSeries[] = [
   },
 ];
 
-function buildUserSeriesFromStories(stories: AppStory[]): AppSeries[] {
-  const byGroup = new Map<string, AppStory[]>();
+export function getSeedSeriesStorySlugs(slug: string) {
+  return seedSeries.find((series) => series.slug === slug)?.storySlugs ?? [];
+}
+
+function buildUserSeriesFromStories<TStory extends StorySummary>(stories: TStory[]): AppSeries<TStory>[] {
+  const byGroup = new Map<string, TStory[]>();
 
   for (const story of stories) {
     if (!story.seriesGroupSlug) {
@@ -50,7 +54,7 @@ function buildUserSeriesFromStories(stories: AppStory[]): AppSeries[] {
     byGroup.set(story.seriesGroupSlug, list);
   }
 
-  const result: AppSeries[] = [];
+  const result: AppSeries<TStory>[] = [];
 
   for (const [slug, group] of byGroup) {
     group.sort((a, b) => (a.seriesEpisode ?? 0) - (b.seriesEpisode ?? 0));
@@ -88,14 +92,14 @@ function buildUserSeriesFromStories(stories: AppStory[]): AppSeries[] {
   });
 }
 
-export function hydrateSeries(stories: AppStory[]) {
+export function hydrateSeries<TStory extends StorySummary>(stories: TStory[]) {
   const storyMap = new Map(stories.map((story) => [story.slug, story]));
 
   const seedHydrated = seedSeries
-    .map<AppSeries | null>((series) => {
+    .map<AppSeries<TStory> | null>((series) => {
       const seriesStories = series.storySlugs
         .map((slug) => storyMap.get(slug))
-        .filter((story): story is AppStory => Boolean(story));
+        .filter((story): story is TStory => Boolean(story));
 
       if (!seriesStories.length) {
         return null;
@@ -114,7 +118,7 @@ export function hydrateSeries(stories: AppStory[]) {
         hskLevel: getHighestHskLevel(seriesStories.map((story) => story.hskLevel)),
       };
     })
-    .filter((series): series is AppSeries => Boolean(series));
+    .filter((series): series is AppSeries<TStory> => Boolean(series));
 
   const userSeries = buildUserSeriesFromStories(stories);
 
@@ -125,10 +129,7 @@ export function hydrateSeries(stories: AppStory[]) {
  * From a flat list (e.g. all public stories by one author), separate bundled user series
  * from standalone lessons. Episodes that appear in a built {@link AppSeries} are omitted from `standalone`.
  */
-export function partitionStoriesIntoSeriesAndStandalone(stories: AppStory[]): {
-  series: AppSeries[];
-  standalone: AppStory[];
-} {
+export function partitionStoriesIntoSeriesAndStandalone<TStory extends StorySummary>(stories: TStory[]) {
   const series = buildUserSeriesFromStories(stories);
   const episodeIdsInSeries = new Set(
     series.flatMap((entry) => entry.stories.map((episode) => episode.id)),
@@ -137,16 +138,12 @@ export function partitionStoriesIntoSeriesAndStandalone(stories: AppStory[]): {
   return { series, standalone };
 }
 
-export function getSeriesBySlug(slug: string, stories: AppStory[]) {
+export function getSeriesBySlug<TStory extends StorySummary>(slug: string, stories: TStory[]) {
   return hydrateSeries(stories).find((series) => series.slug === slug) ?? null;
 }
 
-export function getSeriesForStory(storySlug: string, stories: AppStory[]) {
+export function getSeriesForStory<TStory extends StorySummary>(storySlug: string, stories: TStory[]) {
   return hydrateSeries(stories).find((series) => series.storySlugs.includes(storySlug)) ?? null;
-}
-
-export function getSeriesStorySlugs(stories: AppStory[]) {
-  return new Set(hydrateSeries(stories).flatMap((series) => series.storySlugs));
 }
 
 /**

@@ -8,7 +8,7 @@ import { EmptyState, FilterPills, PageContainer, PageHeader, SectionHeader } fro
 import { SeriesCard } from "@/components/series-card";
 import { StoryCard } from "@/components/story-card";
 import { partitionStoriesIntoSeriesAndStandalone, type AppSeries } from "@/lib/series";
-import { type AppStory, getHskLabel, hskLevelValues } from "@/lib/stories";
+import { type StorySummary, getHskLabel, hskLevelValues } from "@/lib/stories";
 import {
   filterSeriesByQueryAndHsk,
   filterStoriesByQueryAndHsk,
@@ -17,7 +17,7 @@ import {
 const filterOptions = ["all", ...hskLevelValues] as const;
 
 export function filterStoriesByLibraryControls(input: {
-  stories: AppStory[];
+  stories: StorySummary[];
   filter: (typeof filterOptions)[number];
   query: string;
 }) {
@@ -32,9 +32,9 @@ export function LibraryScreen({
   signedIn,
   storyViewCounts,
 }: {
-  publicStories: AppStory[];
-  publicSeries: AppSeries[];
-  latestUserStories: AppStory[];
+  publicStories: StorySummary[];
+  publicSeries: AppSeries<StorySummary>[];
+  latestUserStories: StorySummary[];
   readStoryIds: string[];
   signedIn: boolean;
   storyViewCounts?: Map<string, number>;
@@ -245,7 +245,7 @@ function SeriesSection({
 }: {
   title: string;
   description: string;
-  series: AppSeries[];
+  series: AppSeries<StorySummary>[];
   readStoryIds: string[];
   storyViewCounts?: Map<string, number>;
 }) {
@@ -283,7 +283,7 @@ function LibrarySection({
 }: {
   title: string;
   description: string;
-  stories: AppStory[];
+  stories: StorySummary[];
   readStoryIds: string[];
   storyViewCounts?: Map<string, number>;
   action?: React.ReactNode;

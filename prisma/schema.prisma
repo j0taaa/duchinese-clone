@@ -131,6 +131,7 @@ model Story {
   @@index([visibility, createdAt(sort: Desc)])
   @@index([authorUserId, createdAt(sort: Desc)])
   @@unique([seriesGroupSlug, seriesEpisode])
+  @@index([hskLevel, seriesGroupSlug, visibility])
   @@map("story")
 }
 

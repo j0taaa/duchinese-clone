@@ -1,6 +1,7 @@
 import Hanzi from "hanzi";
 
 import { prisma } from "@/lib/prisma";
+import { visibleStoriesWhere } from "@/lib/story-visibility";
 import { storySectionsSchema, type StorySection } from "@/lib/stories";
 import type { PrismaClient, Prisma } from "@/lib/generated/prisma/client";
 
@@ -85,21 +86,9 @@ export async function syncStoryHanziIndex(
   });
 }
 
-export async function findStoryIdsByIndexedTerm(term: string) {
-  const rows = await prisma.storyHanziTerm.findMany({
-    where: { term },
-    select: { storyId: true },
-  });
-  return [...new Set(rows.map((r) => r.storyId))];
-}
-
-export async function findStoriesByIndexedTerm(term: string) {
-  const ids = await findStoryIdsByIndexedTerm(term);
-  if (!ids.length) {
-    return [];
-  }
+export async function findStoriesByIndexedTerm(term: string, userId?: string | null) {
   return prisma.story.findMany({
-    where: { id: { in: ids } },
+    where: { ...visibleStoriesWhere(userId), hanziTerms: { some: { term } } },
     select: {
       id: true,
       slug: true,
@@ -114,16 +103,17 @@ export async function findStoriesByIndexedTerm(term: string) {
 }
 
 /** Distinct `seriesGroupSlug` values for stories that contain the term (episodes of user/generated series). */
-export async function findSeriesGroupSlugsByIndexedTerm(term: string) {
-  const ids = await findStoryIdsByIndexedTerm(term);
-  if (!ids.length) {
-    return [];
-  }
+export async function findSeriesGroupSlugsByIndexedTerm(term: string, userId?: string | null) {
   const rows = await prisma.story.findMany({
-    where: { id: { in: ids }, seriesGroupSlug: { not: null } },
+    where: {
+      ...visibleStoriesWhere(userId),
+      seriesGroupSlug: { not: null },
+      hanziTerms: { some: { term } },
+    },
+    distinct: ["seriesGroupSlug"],
     select: { seriesGroupSlug: true },
   });
-  return [...new Set(rows.map((r) => r.seriesGroupSlug).filter(Boolean))] as string[];
+  return rows.flatMap(({ seriesGroupSlug }) => seriesGroupSlug ? [seriesGroupSlug] : []);
 }
 
 /** Rebuild the full index from current `story` rows (e.g. after migration). */

@@ -3,10 +3,10 @@ import { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { LessonLength } from "@/lib/story-length-standards";
 import { STORY_ACTIVITY_WINDOW_MS } from "@/lib/story-activity";
-import { visibleStoriesWhere } from "@/lib/story-visibility";
+import { publicStoryVisibilities, visibleStoriesWhere } from "@/lib/story-visibility";
 import { syncStoryHanziIndex } from "@/lib/story-hanzi-index";
 import { getStoryEmojiTitle } from "@/lib/story-labels";
-import { getSeriesBySlug, getSeriesForStory, hydrateSeries } from "@/lib/series";
+import { getSeedSeriesStorySlugs, getSeriesBySlug, getSeriesForStory, hydrateSeries } from "@/lib/series";
 import { seedStories } from "@/lib/seed-stories";
 import { slugify } from "@/shared/content-utils";
 import {
@@ -16,6 +16,7 @@ import {
   type SeedStory,
   storySectionsSchema,
   type StoryLevel,
+  type StorySummary,
   type StoryType,
   type StoryVisibility,
 } from "@/lib/stories";
@@ -142,69 +143,156 @@ function getReviewCharacterTargetCount(count: number) {
   return Math.max(0, count);
 }
 
-function mapStory(record: {
-  id: string;
-  slug: string;
-  title: string;
-  titleTranslation: string;
-  summary: string;
-  excerpt: string;
-  hanziText: string;
-  pinyinText: string;
-  englishTranslation: string;
-  sections: Prisma.JsonValue;
+const storySummarySelect = {
+  id: true,
+  slug: true,
+  title: true,
+  titleTranslation: true,
+  summary: true,
+  excerpt: true,
+  type: true,
+  hskLevel: true,
+  isSeeded: true,
+  author: { select: { name: true } },
+  seriesGroupSlug: true,
+  seriesEpisode: true,
+  seriesTitle: true,
+  seriesTitleTranslation: true,
+  seriesSummary: true,
+  createdAt: true,
+} satisfies Prisma.StorySelect;
+
+type StorySummaryRecord = Pick<StorySummary,
+  "id" | "slug" | "title" | "titleTranslation" | "summary" | "excerpt" | "isSeeded" | "createdAt"
+> & Partial<Pick<StorySummary,
+  "seriesGroupSlug" | "seriesEpisode" | "seriesTitle" | "seriesTitleTranslation" | "seriesSummary"
+>> & {
   type: StoryType;
   hskLevel: string;
-  level: StoryLevel;
-  visibility: StoryVisibility;
-  isSeeded: boolean;
-  authorUserId: string | null;
-  seriesGroupSlug?: string | null;
-  seriesEpisode?: number | null;
-  seriesTitle?: string | null;
-  seriesTitleTranslation?: string | null;
-  seriesSummary?: string | null;
-  lessonLength?: LessonLength | null;
-  createdAt: Date;
-  updatedAt: Date;
-  author?: {
-    name: string;
-  } | null;
-}): AppStory {
+  author?: { name: string } | null;
+};
+
+function mapStorySummary(record: StorySummaryRecord): StorySummary {
   return {
     id: record.id,
     slug: record.slug,
     title: record.title,
     titleTranslation: record.titleTranslation,
-    emojiTitle: getStoryEmojiTitle({
-      id: record.id,
-      slug: record.slug,
-      titleTranslation: record.titleTranslation,
-      summary: record.summary,
-      type: record.type,
-    }),
+    emojiTitle: getStoryEmojiTitle(record),
     summary: record.summary,
     excerpt: record.excerpt,
-    hanziText: record.hanziText,
-    pinyinText: record.pinyinText,
-    englishTranslation: record.englishTranslation,
-    sections: storySectionsSchema.parse(record.sections),
-    type: record.type,
     hskLevel: normalizeHskLevel(record.hskLevel),
-    level: record.level,
-    visibility: record.visibility,
     isSeeded: record.isSeeded,
-    authorUserId: record.authorUserId,
     authorName: record.author?.name ?? null,
     seriesGroupSlug: record.seriesGroupSlug ?? null,
     seriesEpisode: record.seriesEpisode ?? null,
     seriesTitle: record.seriesTitle ?? null,
     seriesTitleTranslation: record.seriesTitleTranslation ?? null,
     seriesSummary: record.seriesSummary ?? null,
-    lessonLength: record.lessonLength ?? null,
     createdAt: record.createdAt,
+  };
+}
+
+function mapStory(record: StorySummaryRecord & {
+  hanziText: string;
+  pinyinText: string;
+  englishTranslation: string;
+  sections: Prisma.JsonValue;
+  level: StoryLevel;
+  visibility: StoryVisibility;
+  authorUserId: string | null;
+  lessonLength?: LessonLength | null;
+  updatedAt: Date;
+}): AppStory {
+  return {
+    ...mapStorySummary(record),
+    hanziText: record.hanziText,
+    pinyinText: record.pinyinText,
+    englishTranslation: record.englishTranslation,
+    sections: storySectionsSchema.parse(record.sections),
+    type: record.type,
+    level: record.level,
+    visibility: record.visibility,
+    authorUserId: record.authorUserId,
+    lessonLength: record.lessonLength ?? null,
     updatedAt: record.updatedAt,
   };
+}
+
+export async function listVisibleStorySummaries(userId?: string | null) {
+  try {
+    const stories = await prisma.story.findMany({
+      where: visibleStoriesWhere(userId),
+      orderBy: [{ isSeeded: "desc" }, { createdAt: "desc" }],
+      select: storySummarySelect,
+    });
+    return stories.map(mapStorySummary);
+  } catch (error) {
+    if (!userId && isDatabaseUnavailable(error)) {
+      return getFallbackSeedStories().map(mapStorySummary);
+    }
+    throw error;
+  }
+}
+
+export async function listGeneratedStorySummariesForUser(userId: string) {
+  const stories = await prisma.story.findMany({
+    where: { authorUserId: userId, isSeeded: false },
+    orderBy: { createdAt: "desc" },
+    select: { ...storySummarySelect, author: false },
+  });
+  return stories.map(mapStorySummary);
+}
+
+export async function findRandomUnreadPublicStory(input: {
+  hskLevel: HskLevel;
+  userId?: string | null;
+  indexedTerm?: string;
+}): Promise<AppStory | null> {
+  const { hskLevel, userId, indexedTerm } = input;
+  const publicVisibilities = Prisma.join(
+    publicStoryVisibilities.map((visibility) => Prisma.sql`${visibility}::"StoryVisibility"`),
+  );
+  const indexed = indexedTerm ? Prisma.sql`
+    AND EXISTS (
+      SELECT 1 FROM "story_hanzi_term" t
+      WHERE t."storyId" = s.id AND t.term = ${indexedTerm}
+    )
+  ` : Prisma.empty;
+  const unread = userId ? Prisma.sql`
+    AND NOT EXISTS (
+      SELECT 1 FROM "story_read" r
+      WHERE r."storyId" = s.id AND r."userId" = ${userId}
+    )
+  ` : Prisma.empty;
+
+  try {
+    // Randomize only IDs in Postgres, then fetch the selected lesson body.
+    const [candidate] = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT s.id
+      FROM "story" s
+      WHERE s."hskLevel" = ${hskLevel}
+        AND s.visibility IN (${publicVisibilities})
+        AND s."seriesGroupSlug" IS NULL
+        ${indexed}
+        ${unread}
+      ORDER BY random()
+      LIMIT 1
+    `;
+    if (!candidate) return null;
+
+    const story = await prisma.story.findFirst({
+      where: { id: candidate.id, ...visibleStoriesWhere() },
+      include: { author: { select: { name: true } } },
+    });
+    return story ? mapStory(story) : null;
+  } catch (error) {
+    if (!userId && !indexedTerm && isDatabaseUnavailable(error)) {
+      const seeds = getFallbackSeedStories().filter((story) => story.hskLevel === hskLevel);
+      return seeds[Math.floor(Math.random() * seeds.length)] ?? null;
+    }
+    throw error;
+  }
 }
 
 export async function listPublicStories() {
@@ -350,14 +438,6 @@ export async function getAccessibleStoryBySlug(slug: string, userId?: string | n
 
     throw error;
   }
-}
-
-export async function getStoryListForReader(userId?: string | null) {
-  const stories = userId
-    ? await listStoriesForUser(userId)
-    : await listPublicStories();
-
-  return stories;
 }
 
 export async function markStoryRead(userId: string, storyId: string): Promise<boolean> {
@@ -522,11 +602,27 @@ export async function listPublicSeries(userId?: string | null) {
 }
 
 export async function getAccessibleSeriesBySlug(slug: string, userId?: string | null) {
-  const stories = userId
-    ? await listStoriesForUser(userId)
-    : await listPublicStories();
+  const seedSlugs = getSeedSeriesStorySlugs(slug);
+  const group = { seriesGroupSlug: slug };
 
-  return getSeriesBySlug(slug, stories);
+  try {
+    const stories = await prisma.story.findMany({
+      where: {
+        AND: [
+          visibleStoriesWhere(userId),
+          seedSlugs.length ? { OR: [group, { slug: { in: seedSlugs } }] } : group,
+        ],
+      },
+      orderBy: [{ isSeeded: "desc" }, { createdAt: "desc" }],
+      include: { author: { select: { name: true } } },
+    });
+    return getSeriesBySlug(slug, stories.map(mapStory));
+  } catch (error) {
+    if (!userId && isDatabaseUnavailable(error)) {
+      return getSeriesBySlug(slug, getFallbackSeedStories());
+    }
+    throw error;
+  }
 }
 
 export async function getSeriesForAccessibleStory(storySlug: string, userId?: string | null) {

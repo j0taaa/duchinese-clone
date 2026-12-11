@@ -5,12 +5,12 @@ import { HskBadge } from "@/components/hsk-badge";
 import { ReaderSheetClose } from "@/components/reader/sheet-close";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import type { AppSeries } from "@/lib/series";
-import type { AppStory } from "@/lib/stories";
+import type { StorySummary } from "@/lib/stories";
 import { cn } from "@/lib/utils";
 
 type StorySidebarProps = {
-  recommended: AppStory[];
-  series?: AppSeries | null;
+  recommended: StorySummary[];
+  series?: AppSeries<StorySummary> | null;
   activeSlug: string;
   readStoryIds: string[];
 };
@@ -107,7 +107,7 @@ function LessonLink({
   isCurrent = false,
   episode,
 }: {
-  story: AppStory;
+  story: StorySummary;
   isRead: boolean;
   isCurrent?: boolean;
   episode?: number;

@@ -4,13 +4,14 @@ import { Eye, Layers3 } from "lucide-react";
 import { HskBadge } from "@/components/hsk-badge";
 import { StoryCover } from "@/components/story-cover";
 import { type AppSeries } from "@/lib/series";
+import type { StorySummary } from "@/lib/stories";
 
 export function SeriesCard({
   series,
   readCount = 0,
   totalViews = 0,
 }: {
-  series: AppSeries;
+  series: AppSeries<StorySummary>;
   readCount?: number;
   totalViews?: number;
 }) {

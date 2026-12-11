@@ -4,22 +4,18 @@ import { generateStoryWithModel } from "@/lib/ai";
 import { AiGenerationError } from "@/lib/ai-generation-error";
 import { withAiGeneration } from "@/lib/ai-quota";
 import { buildStoryTopicViaWordBankAndLlm } from "@/lib/story-topic-pipeline";
-import { findStoryIdsByIndexedTerm } from "@/lib/story-hanzi-index";
 import { lookupWord } from "@/lib/dictionary";
-import { partitionStoriesIntoSeriesAndStandalone } from "@/lib/series";
 import { type HskLevel, mapHskLevelToStoryLevel, type AppStory } from "@/lib/stories";
 import { slugify } from "@/shared/content-utils";
 import {
   createGeneratedStory,
-  listPublicStories,
-  listReadStoryIdsForUser,
+  findRandomUnreadPublicStory,
   rankVocabularyByStaleness,
   getVocabularyReadStatsForUser,
 } from "@/lib/story-service";
 import { getVocabularyCharactersUpToLevel } from "@/lib/vocabulary";
 
 const STALE_POOL_SIZE = 40;
-const MAX_TERM_STORY_IDS = 500;
 const VOCAB_MATCH_ATTEMPTS = 8;
 
 function shuffleInPlace<T>(items: T[]) {
@@ -28,13 +24,6 @@ function shuffleInPlace<T>(items: T[]) {
     [items[i], items[j]] = [items[j]!, items[i]!];
   }
   return items;
-}
-
-function pickRandom<T>(items: T[]): T | null {
-  if (!items.length) {
-    return null;
-  }
-  return items[Math.floor(Math.random() * items.length)]!;
 }
 
 export type InfiniteFeedMode = "vocab" | "random" | "generated";
@@ -54,20 +43,9 @@ export type InfiniteFeedNextResult =
       resetAt?: Date;
     };
 
-async function pickUnreadStandaloneAtHsk(input: {
-  standaloneHsk: AppStory[];
-  readSet: Set<string>;
-}): Promise<AppStory | null> {
-  const unread = input.standaloneHsk.filter((s) => !input.readSet.has(s.id));
-  return pickRandom(unread);
-}
-
 async function tryVocabMatchedStory(input: {
   userId: string;
   hskLevel: HskLevel;
-  standaloneById: Map<string, AppStory>;
-  standaloneIds: Set<string>;
-  readSet: Set<string>;
 }): Promise<{ story: AppStory; targetHanzi: string } | null> {
   const stats = await getVocabularyReadStatsForUser(input.userId);
   const ranked = rankVocabularyByStaleness(
@@ -84,21 +62,10 @@ async function tryVocabMatchedStory(input: {
 
   for (let i = 0; i < tryCount; i += 1) {
     const entry = order[i]!;
-    let ids = await findStoryIdsByIndexedTerm(entry.hanzi);
-    if (ids.length > MAX_TERM_STORY_IDS) {
-      shuffleInPlace(ids);
-      ids = ids.slice(0, MAX_TERM_STORY_IDS);
-    }
-
-    const eligible = ids.filter(
-      (id) => input.standaloneIds.has(id) && !input.readSet.has(id),
-    );
-    const chosenId = pickRandom(eligible);
-    if (!chosenId) {
-      continue;
-    }
-
-    const story = input.standaloneById.get(chosenId);
+    const story = await findRandomUnreadPublicStory({
+      ...input,
+      indexedTerm: entry.hanzi,
+    });
     if (story) {
       return { story, targetHanzi: entry.hanzi };
     }
@@ -181,18 +148,8 @@ export async function resolveNextInfiniteStory(input: {
   userId: string | null;
   hskLevel: HskLevel;
 }): Promise<InfiniteFeedNextResult> {
-  const publicStories = await listPublicStories();
-  const { standalone } = partitionStoriesIntoSeriesAndStandalone(publicStories);
-  const standaloneHsk = standalone.filter((s) => s.hskLevel === input.hskLevel);
-  const standaloneById = new Map(standaloneHsk.map((s) => [s.id, s]));
-  const standaloneIds = new Set(standaloneById.keys());
-
-  const readSet = new Set(
-    input.userId ? await listReadStoryIdsForUser(input.userId) : [],
-  );
-
   if (!input.userId) {
-    const story = await pickUnreadStandaloneAtHsk({ standaloneHsk, readSet });
+    const story = await findRandomUnreadPublicStory(input);
     if (!story) {
       return {
         ok: false,
@@ -206,9 +163,6 @@ export async function resolveNextInfiniteStory(input: {
   const matched = await tryVocabMatchedStory({
     userId: input.userId,
     hskLevel: input.hskLevel,
-    standaloneById,
-    standaloneIds,
-    readSet,
   });
 
   if (matched) {
@@ -239,7 +193,7 @@ export async function resolveNextInfiniteStory(input: {
     if (!(error instanceof AiGenerationError)) {
       console.error("Infinite feed generation failed", error);
     }
-    const randomUnread = await pickUnreadStandaloneAtHsk({ standaloneHsk, readSet });
+    const randomUnread = await findRandomUnreadPublicStory(input);
     if (randomUnread) {
       return { ok: true, mode: "random", story: randomUnread };
     }

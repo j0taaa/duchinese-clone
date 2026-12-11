@@ -66,6 +66,25 @@ export type AppStory = {
   updatedAt: Date | string;
 };
 
+export type StorySummary = Pick<AppStory,
+  | "id"
+  | "slug"
+  | "title"
+  | "titleTranslation"
+  | "emojiTitle"
+  | "summary"
+  | "excerpt"
+  | "hskLevel"
+  | "isSeeded"
+  | "authorName"
+  | "seriesGroupSlug"
+  | "seriesEpisode"
+  | "seriesTitle"
+  | "seriesTitleTranslation"
+  | "seriesSummary"
+  | "createdAt"
+>;
+
 export type SeedStory = Omit<
   AppStory,
   | "id"
