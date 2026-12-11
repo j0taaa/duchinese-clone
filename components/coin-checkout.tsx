@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
-import { formatBrl, type CoinPackOption, type PurchaseDetails } from "@/shared/coin-purchases";
+import { formatBrl, formatPackPrice, type CoinPackOption, type PurchaseDetails } from "@/shared/coin-purchases";
 
 type PurchaseResponse = { purchase?: PurchaseDetails; error?: string };
 
@@ -137,7 +137,7 @@ export function CoinCheckout({
               >
                 <span className="w-full text-xs font-medium text-muted-foreground">{pack.label}</span>
                 <span className="text-lg font-semibold tabular-nums">{pack.coins.toLocaleString()} coins</span>
-                <span className="text-sm font-medium tabular-nums">{formatBrl(pack.amountCents)}</span>
+                <span className="text-sm font-medium tabular-nums">{formatPackPrice(pack.amountCents)}</span>
               </button>
             ))}
           </div>
@@ -215,6 +215,9 @@ function PixPayment({ purchase }: { purchase: PurchaseDetails }) {
       ) : null}
       <div className="min-w-0 space-y-2">
         <p className="text-lg font-semibold tabular-nums">Pay exactly {formatBrl(purchase.amountExactCents ?? 0)}</p>
+        <p className="text-sm text-muted-foreground">
+          The Pix amount may be a few cents below the pack price to identify your payment.
+        </p>
         <p className="text-sm text-muted-foreground">
           Scan the QR code or paste the Pix code into your bank app. Your coins appear when the payment is confirmed.
         </p>

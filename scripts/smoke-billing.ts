@@ -64,16 +64,19 @@ async function main() {
       return (await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).coinBalance;
     }
 
-    async function buy(packId: string) {
+    async function buy(packId: string, expectedCents: number) {
       const response = await post("/api/billing/purchases", { packId, payerName: name });
       assert(response.ok, `Purchase creation failed with HTTP ${response.status}.`);
       const { purchase } = await response.json() as { purchase: { id: string; status: string } };
       assert.equal(purchase.status, "pending");
       const record = await prisma.coinPurchase.findUniqueOrThrow({ where: { id: purchase.id } });
       assert(record.jaymoneyChargeId && record.amountExactCents && record.brcode && record.qrCodeUrl && record.checkoutUrl);
+      assert.equal(record.packId, packId);
+      assert.equal(record.amountCents, expectedCents);
+      assert(record.amountExactCents <= expectedCents);
       assert.equal(record.livemode, false);
       assert.equal(record.project, project);
-      return record;
+      return { id: record.id, jaymoneyChargeId: record.jaymoneyChargeId, amountExactCents: record.amountExactCents };
     }
 
     async function simulate(amount: number, chargeId: string, payer: string) {
@@ -98,17 +101,24 @@ async function main() {
 
     const page = await app("/coins");
     assert.equal(page.status, 200);
-    assert.match(await page.text(), /Generation costs/);
-    console.log("Authenticated /coins renders with the coin catalogue.");
+    const catalogue = (await page.text()).replaceAll("<!-- -->", "").replaceAll("\u00a0", " ");
+    assert.match(catalogue, /Generation costs/);
+    for (const price of ["R$ 10", "R$ 25", "R$ 50"]) {
+      assert(catalogue.includes(`>${price}</span>`), `Expected pack price ${price} without cents.`);
+    }
+    console.log("Authenticated /coins displays all three whole-real pack prices.");
 
-    const first = await buy("starter");
+    const first = await buy("starter", 1_000);
     const pendingPage = await app("/coins");
-    assert.match(await pendingPage.text(), /Pay exactly/);
+    const checkout = (await pendingPage.text()).replaceAll("<!-- -->", "").replaceAll("\u00a0", " ");
+    const exactPrice = (first.amountExactCents / 100).toFixed(2).replace(".", ",");
+    assert(checkout.includes(`Pay exactly R$ ${exactPrice}`), "Checkout must show the exact Pix amount with cents.");
+    assert.match(checkout, /a few cents below the pack price to identify your payment/);
     const reuse = await post("/api/billing/purchases", { packId: "popular", payerName: name });
     assert.equal(reuse.status, 200);
     assert.equal((await reuse.json()).purchase.id, first.id);
 
-    await simulate(first.amountExactCents!, first.jaymoneyChargeId!, name);
+    await simulate(first.amountExactCents, first.jaymoneyChargeId, name);
     for (const reconciled of await Promise.all([
       app(`/api/billing/purchases/${first.id}`),
       app(`/api/billing/purchases/${first.id}`),
@@ -120,8 +130,8 @@ async function main() {
     await assertCreditedOnce(first.id, 100);
     console.log("Purchase reused while pending. Two simultaneous polls credited 100 coins once.");
 
-    const second = await buy("popular");
-    const paymentId = await simulate(second.amountExactCents!, second.jaymoneyChargeId!, "Different Pix Payer");
+    const second = await buy("popular", 2_500);
+    const paymentId = await simulate(second.amountExactCents, second.jaymoneyChargeId, "Different Pix Payer");
     const timestamp = Math.floor(Date.now() / 1_000);
     const eventId = `evt_${randomUUID()}`;
     const raw = JSON.stringify({
@@ -224,6 +234,15 @@ async function main() {
     const legacyRequest = await post("/api/mobile/stories/generate", generation);
     assert.equal(legacyRequest.status, 503, "Mobile requests without a tier must still be treated as free.");
     console.log("Mobile: insufficient funds returned 402 with the price, and requests without a tier used Free.");
+
+    const best = await buy("best", 5_000);
+    await simulate(best.amountExactCents, best.jaymoneyChargeId, name);
+    const bestPayment = await app(`/api/billing/purchases/${best.id}`);
+    assert.equal(bestPayment.status, 200);
+    assert.equal((await bestPayment.json()).purchase.status, "paid");
+    assert.equal(await balance(), 653);
+    await assertCreditedOnce(best.id, 650);
+    console.log("The R$ 50 pack credited 650 coins at the exact Pix amount.");
   } finally {
     await prisma.$disconnect();
   }

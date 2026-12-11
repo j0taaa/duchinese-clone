@@ -15,9 +15,9 @@ import { prisma } from "@/lib/prisma";
 import type { CoinPackOption, PurchaseDetails } from "@/shared/coin-purchases";
 
 export const coinPacks = [
-  { id: "starter", label: "Starter", coins: 100, amountCents: 990 },
-  { id: "popular", label: "Popular", coins: 300, amountCents: 2_490 },
-  { id: "best", label: "Best value", coins: 650, amountCents: 4_990 },
+  { id: "starter", label: "Starter", coins: 100, amountCents: 1_000 },
+  { id: "popular", label: "Popular", coins: 300, amountCents: 2_500 },
+  { id: "best", label: "Best value", coins: 650, amountCents: 5_000 },
 ] as const satisfies readonly CoinPackOption[];
 
 export const createPurchaseSchema = z.object({
