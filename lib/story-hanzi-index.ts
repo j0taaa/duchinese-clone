@@ -66,7 +66,7 @@ export function extractIndexedTerms(input: {
 
 type IndexDb = PrismaClient | Prisma.TransactionClient;
 
-export async function syncStoryHanziIndex(
+export function syncStoryHanziIndex(
   db: IndexDb,
   storyId: string,
   input: {
@@ -75,7 +75,10 @@ export async function syncStoryHanziIndex(
     sections: Pick<StorySection, "hanzi">[];
   },
 ) {
-  const terms = extractIndexedTerms(input);
+  return replaceStoryHanziTerms(db, storyId, extractIndexedTerms(input));
+}
+
+export async function replaceStoryHanziTerms(db: IndexDb, storyId: string, terms: string[]) {
   await db.storyHanziTerm.deleteMany({ where: { storyId } });
   if (!terms.length) {
     return;

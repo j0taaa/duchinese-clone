@@ -4,11 +4,13 @@ import { z } from "zod";
 import { buildReaderStory } from "@/lib/dictionary";
 import { AiGenerationError } from "@/lib/ai-generation-error";
 import { generationErrorResponse, readGenerationJson } from "@/lib/ai-generation-http";
+import { aiTierSchema } from "@/lib/ai-tiers";
 import { resolveNextInfiniteStory } from "@/lib/infinite-feed";
 import { getServerSession } from "@/lib/session";
 import { hskLevelValues } from "@/lib/stories";
 
 const bodySchema = z.object({
+  tier: aiTierSchema,
   hskLevel: z.enum(hskLevelValues),
 });
 
@@ -34,12 +36,13 @@ export async function POST(request: Request) {
   const result = await resolveNextInfiniteStory({
     userId: session?.user.id ?? null,
     hskLevel: parsed.data.hskLevel,
+    tier: parsed.data.tier,
   });
 
   if (!result.ok) {
     const status = result.status ?? (result.code === "NO_STORIES" ? 404 : result.code === "INVALID_HSK" ? 400 : 503);
     const response = generationErrorResponse(
-      new AiGenerationError(status, result.error, result.resetAt),
+      new AiGenerationError(status, result.error, result.resetAt, result.neededCoins),
       result.error,
       { ok: false, code: result.code },
     );

@@ -4,31 +4,44 @@ import { Loader2, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { AiTierPicker, canAffordTier, GenerationIssueMessage, type GenerationIssue } from "@/components/ai-tier-picker";
 import { Button } from "@/components/ui/button";
 
-export function SeriesAppendNextEpisode({ seriesSlug }: { seriesSlug: string }) {
+import type { AiTier } from "@/lib/generated/prisma/enums";
+import type { GenerationOptions } from "@/shared/ai-tiers";
+
+export function SeriesAppendNextEpisode({ seriesSlug, generationOptions }: {
+  seriesSlug: string;
+  generationOptions: GenerationOptions;
+}) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<GenerationIssue | null>(null);
+  const [tier, setTier] = useState<AiTier>("free");
+  const canGenerate = canAffordTier(generationOptions, tier, "series") &&
+    (tier !== "free" || generationOptions.quota.remaining > 0);
 
   async function onGenerate() {
+    if (loading || !canGenerate) return;
     setError(null);
     setLoading(true);
     try {
       const res = await fetch(`/api/series/${encodeURIComponent(seriesSlug)}/append-episode`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tier }),
       });
-      const data = (await res.json()) as { ok?: boolean; error?: string };
+      const data = (await res.json()) as { ok?: boolean; error?: string; neededCoins?: number };
 
       if (!res.ok || !data.ok) {
-        setError(data.error ?? "Could not generate the episode.");
+        setError({ message: data.error ?? "Could not generate the episode.", neededCoins: data.neededCoins });
+        router.refresh();
         return;
       }
 
       router.refresh();
     } catch {
-      setError("Network error. Try again.");
+      setError({ message: "Network error. Try again." });
     } finally {
       setLoading(false);
     }
@@ -49,7 +62,7 @@ export function SeriesAppendNextEpisode({ seriesSlug }: { seriesSlug: string }) 
           type="button"
           size="lg"
           variant="outline"
-          disabled={loading}
+          disabled={loading || !canGenerate}
           aria-busy={loading}
           onClick={() => void onGenerate()}
           className="self-start sm:self-auto"
@@ -67,9 +80,12 @@ export function SeriesAppendNextEpisode({ seriesSlug }: { seriesSlug: string }) 
           )}
         </Button>
       </div>
+      <div className="mt-4">
+        <AiTierPicker options={generationOptions} action="series" tier={tier} onChange={setTier} disabled={loading} />
+      </div>
       {error ? (
         <p className="mt-3 text-sm text-destructive" role="alert">
-          {error}
+          <GenerationIssueMessage issue={error} />
         </p>
       ) : null}
     </div>

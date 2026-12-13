@@ -1,6 +1,7 @@
 import "server-only";
 
 import { generateStoryIdeaWithModel } from "@/lib/ai";
+import { AiSpendBudgetError } from "@/lib/ai-spend";
 import type { AiGeneration } from "@/lib/ai-quota";
 import { pickIdeaSeedWords } from "@/lib/story-idea-word-bank";
 import type { HskLevel } from "@/lib/stories";
@@ -22,14 +23,14 @@ export async function buildStoryTopicViaWordBankAndLlm(
 ): Promise<string> {
   let words = pickIdeaSeedWords(5);
 
-  for (let round = 0; round < MAX_IDEA_ROUNDS; round += 1) {
-    const out = await generateStoryIdeaWithModel(generation, {
-      hskLevel,
-      seedWords: words,
-    });
-
-    if (out.status === "idea") {
-      return out.text;
+  const maxRounds = generation.tier === "free" ? 1 : MAX_IDEA_ROUNDS;
+  for (let round = 0; round < maxRounds; round += 1) {
+    try {
+      const out = await generateStoryIdeaWithModel(generation, { hskLevel, seedWords: words });
+      if (out.status === "idea") return out.text;
+    } catch (error) {
+      if (error instanceof AiSpendBudgetError && round > 0) break;
+      throw error;
     }
 
     words = pickIdeaSeedWords(5);

@@ -3,6 +3,7 @@ export class AiGenerationError extends Error {
     readonly status: number,
     message: string,
     readonly resetAt?: Date,
+    readonly neededCoins?: number,
   ) {
     super(message);
     this.name = "AiGenerationError";

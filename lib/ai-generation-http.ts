@@ -2,38 +2,19 @@ import { NextResponse } from "next/server";
 
 import { AiGenerationError } from "@/lib/ai-generation-error";
 
+import { readRequestBody, RequestBodyTooLarge } from "@/lib/request-body";
+
 const MAX_BODY_BYTES = 8 * 1024;
 
 export async function readGenerationJson(request: Request, allowEmpty = false): Promise<unknown> {
-  if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) {
-    throw new AiGenerationError(413, "Generation request is too large.");
-  }
-
-  const reader = request.body?.getReader();
-  let bytes = 0;
-  let body = "";
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-
   try {
-    if (reader) {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        bytes += value.byteLength;
-        if (bytes > MAX_BODY_BYTES) {
-          void reader.cancel().catch(() => undefined);
-          throw new AiGenerationError(413, "Generation request is too large.");
-        }
-        body += decoder.decode(value, { stream: true });
-      }
-      body += decoder.decode();
-    }
-    return allowEmpty && bytes === 0 ? undefined : JSON.parse(body);
+    const body = await readRequestBody(request, MAX_BODY_BYTES);
+    return allowEmpty && !body.length ? undefined : JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
   } catch (error) {
-    if (error instanceof AiGenerationError) throw error;
+    if (error instanceof RequestBodyTooLarge) {
+      throw new AiGenerationError(413, "Generation request is too large.");
+    }
     throw new AiGenerationError(400, "The request body must be valid JSON.");
-  } finally {
-    reader?.releaseLock();
   }
 }
 
@@ -48,7 +29,12 @@ export function generationErrorResponse(error: unknown, fallback: string, extra 
     headers.set("Retry-After", error.resetAt.toUTCString());
   }
   return NextResponse.json(
-    { ...extra, error: error.message, ...(error.resetAt && { resetAt: error.resetAt.toISOString() }) },
+    {
+      ...extra,
+      error: error.message,
+      ...(error.resetAt && { resetAt: error.resetAt.toISOString() }),
+      ...(error.neededCoins !== undefined && { neededCoins: error.neededCoins }),
+    },
     { status: error.status, headers },
   );
 }

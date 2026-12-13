@@ -13,12 +13,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 
+import { AiTierPicker, canAffordTier, GenerationIssueMessage, type GenerationIssue } from "@/components/ai-tier-picker";
 import { HskBadge } from "@/components/hsk-badge";
 import { EmptyState, SectionHeader } from "@/components/page";
 import { Button, buttonVariants } from "@/components/ui/button";
-import type { AiQuota } from "@/lib/ai-quota";
+import type { AiTier } from "@/lib/generated/prisma/enums";
 import { getHskLabel, hskLevelValues, type AppStory, type HskLevel } from "@/lib/stories";
 import { cn } from "@/lib/utils";
+import type { GenerationOptions } from "@/shared/ai-tiers";
 import { MAX_GENERATION_TOPIC_LENGTH } from "@/shared/generation-limits";
 
 const promptSuggestions = [
@@ -71,14 +73,14 @@ type ReviewResult = { nonce: number; characters: ReviewCharacter[]; error?: stri
 
 export function GenerateStudio({
   recentStories,
-  quota,
+  generationOptions,
 }: {
   recentStories: AppStory[];
-  quota: AiQuota;
+  generationOptions: GenerationOptions;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<GenerationIssue | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [topic, setTopic] = useState("");
   const [topicMode, setTopicMode] = useState<"random" | "custom">("random");
@@ -89,6 +91,7 @@ export function GenerateStudio({
     useState<(typeof visibilityOptions)[number]["value"]>("private_user");
   const [creationMode, setCreationMode] =
     useState<(typeof creationModes)[number]["value"]>("story");
+  const [tier, setTier] = useState<AiTier>("free");
   const [useVocabularyTargets, setUseVocabularyTargets] = useState(false);
   const [reviewResult, setReviewResult] = useState<ReviewResult | null>(null);
   const [reviewNonce, setReviewNonce] = useState(0);
@@ -97,6 +100,8 @@ export function GenerateStudio({
   const currentReview = includesReview && reviewResult?.nonce === reviewNonce ? reviewResult : null;
   const isLoadingReview = includesReview && !currentReview;
   const isSeries = creationMode === "series";
+  const canGenerate = canAffordTier(generationOptions, tier, creationMode) &&
+    (tier !== "free" || generationOptions.quota.remaining > 0);
   const lessonType = lessonTypes.find((option) => option.value === type);
 
   function requestNewReview() {
@@ -144,6 +149,7 @@ export function GenerateStudio({
   }, [hskLevel, includesReview, reviewNonce]);
 
   function submitGeneration() {
+    if (!canGenerate) return;
     setError(null);
     setSuccess(null);
 
@@ -154,6 +160,7 @@ export function GenerateStudio({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             creationMode,
+            tier,
             topic: topicMode === "custom" ? topic : "",
             hskLevel,
             type,
@@ -166,13 +173,14 @@ export function GenerateStudio({
 
         const data = (await response.json()) as {
           error?: string;
+          neededCoins?: number;
           kind?: "story" | "series";
           story?: { slug: string; titleTranslation: string };
           series?: { slug: string; titleTranslation: string };
         };
 
         if (!response.ok) {
-          setError(data.error ?? "Failed to generate.");
+          setError({ message: data.error ?? "Failed to generate.", neededCoins: data.neededCoins });
           router.refresh();
           return;
         }
@@ -191,10 +199,10 @@ export function GenerateStudio({
           return;
         }
 
-        setError("HanziLane didn’t receive a story to open.");
+        setError({ message: "HanziLane didn’t receive a story to open." });
         router.refresh();
       } catch {
-        setError("Could not complete the generation request. Please try again.");
+        setError({ message: "Could not complete the generation request. Please try again." });
         router.refresh();
       }
     });
@@ -233,6 +241,7 @@ export function GenerateStudio({
                 onChange={setCreationMode}
                 cards
               />
+              <AiTierPicker options={generationOptions} action={creationMode} tier={tier} onChange={setTier} />
               <RadioOptions
                 label="HSK level"
                 name="hsk-level"
@@ -418,10 +427,7 @@ export function GenerateStudio({
               </div>
             </dl>
             <div className="space-y-2 border-t border-border pt-4">
-              <p className="text-sm tabular-nums text-muted-foreground">
-                {quota.remaining} of {quota.userLimit} generations available today. Resets at midnight UTC.
-              </p>
-              <Button type="submit" size="lg" disabled={isPending} className="h-11 w-full hover:opacity-90">
+              <Button type="submit" size="lg" disabled={isPending || !canGenerate} className="h-11 w-full hover:opacity-90">
                 {isPending ? (
                   <Loader2 className="animate-spin" aria-hidden="true" />
                 ) : (
@@ -436,7 +442,7 @@ export function GenerateStudio({
               ) : null}
               {error ? (
                 <p role="alert" className="wrap-break-word rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
-                  {error}
+                  <GenerationIssueMessage issue={error} />
                 </p>
               ) : null}
               {success ? (

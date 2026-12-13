@@ -2,13 +2,7 @@ import { ArrowRight, Sparkles } from "lucide-react";
 import Link from "next/link";
 
 import { EmptyState, SectionHeader } from "@/components/page";
-import type { AiQuota } from "@/lib/ai-quota";
-import {
-  DEFAULT_OPENROUTER_CHAT_URL,
-  DEFAULT_OPENROUTER_MODEL,
-  getOpenRouterChatUrl,
-  getOpenRouterModel,
-} from "@/lib/openrouter-config";
+import type { GenerationOptions } from "@/shared/ai-tiers";
 import type { AiUsageProfileRow, AiUsageProfileSummary } from "@/lib/story-service";
 
 function formatInt(value: number | null) {
@@ -18,19 +12,16 @@ function formatInt(value: number | null) {
 export function ProfileAiUsage({
   summary,
   recent,
-  quota,
+  generationOptions,
 }: {
   summary: AiUsageProfileSummary;
   recent: AiUsageProfileRow[];
-  quota: AiQuota;
+  generationOptions: GenerationOptions;
 }) {
-  const model = getOpenRouterModel();
-  const chatUrl = getOpenRouterChatUrl();
-  const showDefaultsHint =
-    model === DEFAULT_OPENROUTER_MODEL && chatUrl === DEFAULT_OPENROUTER_CHAT_URL;
-
+  const { quota, coinBalance } = generationOptions;
   const stats = [
-    { label: "Available today", value: `${quota.remaining} / ${quota.userLimit}` },
+    { label: "Coin balance", value: coinBalance.toLocaleString() },
+    { label: "Free generations left today", value: `${quota.remaining} / ${quota.userLimit}` },
     { label: "Total tokens", value: formatInt(summary.totalTokens) },
     {
       label: "Prompt / completion tokens",
@@ -41,10 +32,7 @@ export function ProfileAiUsage({
 
   return (
     <section id="ai-usage" className="min-w-0 scroll-mt-20">
-      <SectionHeader
-        title="AI generation"
-        description="HanziLane records the tokens and credits OpenRouter reports for your generations. The project covers the cost."
-      />
+      <SectionHeader title="AI generation" />
 
       <div className="space-y-6 rounded-2xl border border-border bg-card p-4 shadow-card sm:p-6">
         <dl className="grid grid-cols-2 gap-3">
@@ -56,18 +44,11 @@ export function ProfileAiUsage({
           ))}
         </dl>
 
-        <p className="text-sm text-muted-foreground">Daily generation limits reset at midnight UTC.</p>
-
-        <div className="min-w-0 border-t border-border pt-5">
-          <h3 className="text-base font-semibold">Active model</h3>
-          <p className="mt-2 wrap-break-word font-mono text-sm">{model}</p>
-          <p className="mt-1 wrap-break-word font-mono text-xs text-muted-foreground">{chatUrl}</p>
-          {showDefaultsHint ? (
-            <p className="mt-3 wrap-break-word text-xs text-muted-foreground">
-              The server uses OpenRouter defaults. Set <code>OPENROUTER_MODEL</code> or{" "}
-              <code>OPENROUTER_CHAT_URL</code> to change them.
-            </p>
-          ) : null}
+        <div className="flex flex-wrap items-center gap-x-4 text-sm text-muted-foreground">
+          <p>Free limits reset at midnight UTC.</p>
+          <Link href="/coins" className="inline-flex min-h-9 items-center font-medium text-primary hover:underline">
+            Buy coins
+          </Link>
         </div>
       </div>
 

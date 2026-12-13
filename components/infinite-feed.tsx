@@ -9,16 +9,20 @@ import {
   Loader2,
 } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type RefObject, type SetStateAction } from "react";
 
+import { AiTierPicker, canAffordTier, GenerationIssueMessage, type GenerationIssue } from "@/components/ai-tier-picker";
 import { HskBadge } from "@/components/hsk-badge";
 import { EmptyState, PageHeader } from "@/components/page";
 import { ReaderBottomToolbar, ReaderContent } from "@/components/reader-content";
 import { saveReaderPreference, useReaderPreferences } from "@/components/reader/preferences";
 import { Button } from "@/components/ui/button";
 import type { ReaderStory } from "@/lib/dictionary";
+import type { AiTier } from "@/lib/generated/prisma/enums";
 import { hskLevelValues, type HskLevel } from "@/lib/stories";
+
+import type { GenerationOptions } from "@/shared/ai-tiers";
 
 const INFINITE_HSK_STORAGE_KEY = "hanzilane:infinite-hsk-level";
 const INFINITE_HSK_PICKER_SESSION_KEY = "hanzilane:infinite-hsk-picker";
@@ -68,16 +72,30 @@ type Slide = {
   readerStory: ReaderStory;
 };
 
-async function fetchNextSlide(hskLevel: HskLevel, signal: AbortSignal): Promise<Slide> {
+class LessonLoadError extends Error {
+  constructor(message: string, readonly neededCoins?: number) {
+    super(message);
+  }
+}
+
+function lessonIssue(error: unknown): GenerationIssue {
+  return {
+    message: error instanceof Error ? error.message : "Could not load the next lesson.",
+    neededCoins: error instanceof LessonLoadError ? error.neededCoins : undefined,
+  };
+}
+
+async function fetchNextSlide(hskLevel: HskLevel, tier: AiTier, signal?: AbortSignal): Promise<Slide> {
   const res = await fetch("/api/infinite/next", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ hskLevel }),
+    body: JSON.stringify({ hskLevel, tier }),
     signal,
   });
   const data = (await res.json()) as {
     ok: boolean;
     error?: string;
+    neededCoins?: number;
     mode?: InfiniteMode;
     targetHanzi?: string;
     storyId?: string;
@@ -85,7 +103,7 @@ async function fetchNextSlide(hskLevel: HskLevel, signal: AbortSignal): Promise<
   };
 
   if (!res.ok || !data.ok || !data.readerStory || !data.storyId || !data.mode) {
-    throw new Error(data.error ?? "Could not load the next lesson.");
+    throw new LessonLoadError(data.error ?? "Could not load the next lesson.", data.neededCoins);
   }
 
   const story = data.readerStory;
@@ -103,12 +121,13 @@ async function fetchNextSlide(hskLevel: HskLevel, signal: AbortSignal): Promise<
 
 async function fetchNextDistinctSlide(
   hskLevel: HskLevel,
-  signal: AbortSignal,
+  tier: AiTier,
   excludeIds: ReadonlySet<string>,
+  signal?: AbortSignal,
 ): Promise<Slide | null> {
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    const slide = await fetchNextSlide(hskLevel, signal);
-    if (!excludeIds.has(slide.storyId)) {
+    const slide = await fetchNextSlide(hskLevel, tier, signal);
+    if (slide.mode === "generated" || !excludeIds.has(slide.storyId)) {
       return slide;
     }
   }
@@ -196,7 +215,8 @@ function LessonSlide({
   );
 }
 
-export function InfiniteFeed({ signedIn }: { signedIn: boolean }) {
+export function InfiniteFeed({ generationOptions }: { generationOptions: GenerationOptions | null }) {
+  const signedIn = Boolean(generationOptions);
   const hskLevel = parseHsk(useSearchParams().get("hsk"));
 
   useEffect(() => {
@@ -220,7 +240,7 @@ export function InfiniteFeed({ signedIn }: { signedIn: boolean }) {
       <LessonStream
         key={hskLevel}
         hskLevel={hskLevel}
-        signedIn={signedIn}
+        generationOptions={generationOptions}
         onChangeLevel={() => {
           persistLevel(null);
           replaceLevel(null);
@@ -273,41 +293,68 @@ export function InfiniteFeed({ signedIn }: { signedIn: boolean }) {
 
 function LessonStream({
   hskLevel,
-  signedIn,
+  generationOptions,
   onChangeLevel,
 }: {
   hskLevel: HskLevel;
-  signedIn: boolean;
+  generationOptions: GenerationOptions | null;
   onChangeLevel: () => void;
 }) {
+  const router = useRouter();
+  const signedIn = Boolean(generationOptions);
+  const [tier, setTier] = useState<AiTier>("free");
+  const [paidLoading, setPaidLoading] = useState(false);
   const [slides, setSlides] = useState<Slide[]>([]);
   const [position, setPosition] = useState({ current: 0, furthest: 0 });
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<GenerationIssue | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const needsNextLesson = position.furthest >= slides.length - 1;
   useEffect(() => {
-    if (error || !needsNextLesson) return;
+    if (tier !== "free" || error || !needsNextLesson) return;
 
     const request = new AbortController();
     const excludedIds = new Set(slides.map((slide) => slide.storyId));
-    fetchNextDistinctSlide(hskLevel, request.signal, excludedIds)
+    fetchNextDistinctSlide(hskLevel, "free", excludedIds, request.signal)
       .then((next) => {
         if (request.signal.aborted) return;
         if (next) {
           setSlides((previous) => [...previous, next]);
+          if (next.mode === "generated") router.refresh();
         } else {
-          setError("No more distinct lessons at this level.");
+          setError({ message: "No more distinct lessons at this level." });
         }
       })
       .catch((cause: unknown) => {
         if (!request.signal.aborted) {
-          setError(cause instanceof Error ? cause.message : "Could not load the next lesson.");
+          setError(lessonIssue(cause));
+          if (signedIn) router.refresh();
         }
       });
 
     return () => request.abort();
-  }, [error, hskLevel, needsNextLesson, slides]);
+  }, [error, hskLevel, needsNextLesson, router, signedIn, slides, tier]);
+
+  const canRequestPaid = generationOptions && tier !== "free" && canAffordTier(generationOptions, tier, "story");
+
+  async function requestPaidLesson() {
+    if (!canRequestPaid || paidLoading || !needsNextLesson) return;
+    setError(null);
+    setPaidLoading(true);
+    try {
+      const next = await fetchNextDistinctSlide(hskLevel, tier, new Set(slides.map(({ storyId }) => storyId)));
+      if (next) {
+        setSlides((previous) => [...previous, next]);
+      } else {
+        setError({ message: "No more distinct lessons at this level." });
+      }
+    } catch (cause) {
+      setError(lessonIssue(cause));
+    } finally {
+      setPaidLoading(false);
+      router.refresh();
+    }
+  }
 
   const setDominant = useCallback((index: number) => {
     setPosition(({ furthest }) => ({ current: index, furthest: Math.max(furthest, index) }));
@@ -322,6 +369,16 @@ function LessonStream({
 
   const atLastLesson = position.current >= slides.length - 1;
   const currentSlide = slides[position.current];
+  const paidAction = tier === "free" ? null : (
+    <Button
+      variant="outline"
+      disabled={paidLoading || !canRequestPaid}
+      aria-busy={paidLoading}
+      onClick={() => void requestPaidLesson()}
+    >
+      {paidLoading ? "Finding a lesson…" : "Find next lesson"}
+    </Button>
+  );
 
   return (
     <div className="flex min-h-[32rem] flex-col pb-2 sm:pb-4">
@@ -335,15 +392,31 @@ function LessonStream({
           </div>
         }
       />
+      {generationOptions ? (
+        <div className="mb-3 rounded-2xl border border-border bg-card p-3 sm:p-4">
+          <AiTierPicker
+            options={generationOptions}
+            tier={tier}
+            action="story"
+            disabled={paidLoading}
+            onChange={(value) => { setTier(value); setError(null); }}
+          />
+          <p className="text-xs text-muted-foreground">Coins apply only when Infinite needs to generate a new lesson.</p>
+        </div>
+      ) : null}
       {slides.length === 0 ? (
         error ? (
           <EmptyState
             icon={<BookOpenText aria-hidden="true" />}
             title="Couldn’t start the feed"
-            description={<span role="alert">{error}</span>}
-            action={<Button onClick={() => setError(null)}>Try again</Button>}
+            description={<span role="alert"><GenerationIssueMessage issue={error} /></span>}
+            action={paidAction ?? <Button onClick={() => setError(null)}>Try again</Button>}
             className="mt-2"
           />
+        ) : paidAction ? (
+          <div className="mt-2 flex justify-center rounded-2xl border border-border bg-card p-6 shadow-card">
+            {paidAction}
+          </div>
         ) : (
           <div role="status" className="mt-2 flex items-center justify-center gap-2 rounded-2xl border border-border bg-card py-12 text-sm text-muted-foreground shadow-card">
             <Loader2 aria-hidden="true" className="size-4 animate-spin text-primary" />
@@ -355,7 +428,7 @@ function LessonStream({
           <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-surface-sunken px-3 py-1.5 sm:px-5">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
               <span className="text-sm font-medium tabular-nums text-ink-soft">Lesson {position.current + 1}</span>
-              {atLastLesson && !error ? (
+              {atLastLesson && !error && tier === "free" ? (
                 <span role="status" className="text-xs text-muted-foreground">Finding the next lesson…</span>
               ) : null}
             </div>
@@ -399,10 +472,10 @@ function LessonStream({
             ))}
           </div>
 
-          {error && atLastLesson ? (
+          {atLastLesson && (error || paidAction) ? (
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-t border-border px-3 py-1.5 sm:px-5">
-              <p role="status" className="text-xs text-muted-foreground">{error}</p>
-              <Button variant="ghost" onClick={() => setError(null)}>Try again</Button>
+              {error ? <p role="alert" className="text-xs text-muted-foreground"><GenerationIssueMessage issue={error} /></p> : null}
+              {paidAction ?? <Button variant="ghost" onClick={() => setError(null)}>Try again</Button>}
             </div>
           ) : null}
 

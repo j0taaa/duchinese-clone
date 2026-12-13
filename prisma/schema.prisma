@@ -31,6 +31,26 @@ enum LessonLength {
   long
 }
 
+enum AiTier {
+  free
+  standard
+  premium
+}
+
+enum CoinLedgerReason {
+  purchase
+  generation_debit
+  generation_refund
+  admin_adjustment
+}
+
+enum CoinPurchaseStatus {
+  pending
+  paid
+  expired
+  canceled
+}
+
 model User {
   id            String         @id
   name          String
@@ -46,6 +66,9 @@ model User {
   vocabularyReads VocabularyRead[]
   aiUsageEvents AiUsageEvent[]
   aiGenerationRequests AiGenerationRequest[]
+  coinBalance   Int @default(0)
+  coinLedger    CoinLedgerEntry[]
+  coinPurchases CoinPurchase[]
 
   @@map("user")
 }
@@ -142,8 +165,12 @@ model AiGenerationRequest {
   activeUntil DateTime?
   user        User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
   usageEvents AiUsageEvent[]
+  tier         AiTier @default(free)
+  coinsCharged Int    @default(0)
+  coinLedger   CoinLedgerEntry[]
 
   @@index([createdAt])
+  @@index([tier, createdAt])
   @@index([userId, createdAt])
   @@index([userId, activeUntil])
   @@map("ai_generation_request")
@@ -220,4 +247,59 @@ model VocabularyRead {
   @@unique([userId, hanzi])
   @@index([userId, lastReadAt(sort: Desc)])
   @@map("vocabulary_read")
+}
+
+model CoinLedgerEntry {
+  id                  String           @id @default(cuid())
+  userId              String
+  user                User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  delta               Int
+  reason              CoinLedgerReason
+  balanceAfter        Int
+  note                String?
+  generationRequestId String?
+  generationRequest   AiGenerationRequest? @relation(fields: [generationRequestId], references: [id], onDelete: Restrict)
+  coinPurchaseId      String?          @unique
+  coinPurchase        CoinPurchase?   @relation(fields: [coinPurchaseId], references: [id], onDelete: Restrict)
+  createdAt           DateTime         @default(now())
+
+  @@unique([generationRequestId, reason])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("coin_ledger_entry")
+}
+
+model CoinPurchase {
+  id                  String             @id @default(cuid())
+  userId              String
+  user                User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  packId              String
+  coins               Int
+  amountCents         Int
+  amountExactCents    Int?
+  payerName           String
+  jaymoneyChargeId    String?            @unique
+  project             String
+  livemode            Boolean
+  status              CoinPurchaseStatus @default(pending)
+  brcode              String?
+  checkoutUrl         String?
+  qrCodeUrl           String?
+  expiresAt           DateTime?
+  paidAt              DateTime?
+  creditedAt          DateTime?
+  nameMismatch        Boolean?
+  lastCreateAttemptAt DateTime?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  ledgerEntry         CoinLedgerEntry?
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("coin_purchase")
+}
+
+model JaymoneyWebhookEvent {
+  id         String   @id
+  receivedAt DateTime @default(now())
+
+  @@map("jaymoney_webhook_event")
 }
