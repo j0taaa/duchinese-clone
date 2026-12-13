@@ -16,9 +16,7 @@ export function ReaderActivity({ storyId, signedIn }: { storyId: string; signedI
         body: JSON.stringify({ storyId }),
       };
 
-      if (signedIn) {
-        void fetch("/api/stories/read", options).catch(() => {});
-      } else {
+      if (!signedIn) {
         const key = `hanzi-view:${storyId}`;
         const now = Date.now();
         try {

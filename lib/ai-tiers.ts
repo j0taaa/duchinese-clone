@@ -89,7 +89,8 @@ export function getAiTier(tier: AiTierOption["id"]) {
 
 export function getAiTierOptions(): AiTierOption[] {
   return aiTiers.options.map((id) => {
-    const { label, modelName, prices } = getAiTier(id);
-    return { id, label, modelName, prices };
+    const { label, model, modelName, prices } = getAiTier(id);
+    const available = id === "free" || Boolean(getModelTokenRates(model));
+    return { id, label, modelName, prices, available };
   });
 }

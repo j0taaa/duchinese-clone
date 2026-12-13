@@ -64,6 +64,7 @@ model User {
   stories       Story[]
   storyReads    StoryRead[]
   vocabularyReads VocabularyRead[]
+  savedWords      SavedWord[]
   aiUsageEvents AiUsageEvent[]
   aiGenerationRequests AiGenerationRequest[]
   coinBalance   Int @default(0)
@@ -168,7 +169,12 @@ model AiGenerationRequest {
   tier         AiTier @default(free)
   coinsCharged Int    @default(0)
   coinLedger   CoinLedgerEntry[]
+  requestKey   String?
+  inputHash    String?
+  resultSlug   String?
 
+  @@unique([userId, requestKey])
+  @@index([activeUntil])
   @@index([createdAt])
   @@index([tier, createdAt])
   @@index([userId, createdAt])
@@ -226,7 +232,10 @@ model StoryRead {
   id        String   @id @default(cuid())
   userId    String
   storyId   String
-  readAt    DateTime @default(now())
+  readAt      DateTime  @default(now())
+  lastSection Int       @default(0)
+  sectionReads Json     @default("{}")
+  completedAt DateTime?
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
 
@@ -289,11 +298,13 @@ model CoinPurchase {
   creditedAt          DateTime?
   nameMismatch        Boolean?
   lastCreateAttemptAt DateTime?
+  nextCheckAt         DateTime           @default(now())
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
   ledgerEntry         CoinLedgerEntry?
 
   @@index([userId, createdAt(sort: Desc)])
+  @@index([status, nextCheckAt])
   @@map("coin_purchase")
 }
 
@@ -302,4 +313,20 @@ model JaymoneyWebhookEvent {
   receivedAt DateTime @default(now())
 
   @@map("jaymoney_webhook_event")
+}
+
+model SavedWord {
+  id          String   @id @default(cuid())
+  userId      String
+  word        String
+  pinyin      String
+  definition  String
+  sentence    String
+  streak      Int      @default(0)
+  dueAt       DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, word, pinyin])
+  @@index([userId, dueAt])
+  @@map("saved_word")
 }

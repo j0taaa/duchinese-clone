@@ -2,9 +2,11 @@ import "server-only";
 
 import { z } from "zod";
 
+import { getAiTierOptions } from "@/lib/ai-tiers";
 import { applyCoinChange } from "@/lib/coins";
 import type { CoinPurchase, Prisma } from "@/lib/generated/prisma/client";
 import {
+  cancelJaymoneyCharge,
   createJaymoneyCharge,
   getJaymoneyCharge,
   getJaymoneyConfig,
@@ -41,6 +43,11 @@ function requireJaymoneyConfig() {
   const config = getJaymoneyConfig();
   if (!config) throw new BillingError(503, "Coin purchases are currently unavailable.");
   return config;
+}
+
+export function checkoutAvailable() {
+  return Boolean(getJaymoneyConfig() && process.env.JAYMONEY_WEBHOOK_SECRET?.trim() &&
+    process.env.OPENROUTER_API_KEY?.trim() && getAiTierOptions().some(tier => tier.id !== "free" && tier.available));
 }
 
 function chargeMatchesPurchase(purchase: CoinPurchase, charge: JaymoneyCharge) {
@@ -121,8 +128,27 @@ export async function reconcilePurchase(purchase: CoinPurchase) {
   return prisma.$transaction((tx) => applyCharge(tx, purchase, charge));
 }
 
+export async function cancelCoinPurchase(purchase: CoinPurchase) {
+  if (purchase.status !== "pending") return purchase;
+  if (!purchase.jaymoneyChargeId) throw new BillingError(409, "Pix setup must finish before you can cancel.");
+  const config = requireJaymoneyConfig();
+  if (config.project !== purchase.project || config.livemode !== purchase.livemode) {
+    throw new BillingError(503, "This purchase is unavailable with the current payment configuration.");
+  }
+  try {
+    await cancelJaymoneyCharge(config, purchase.jaymoneyChargeId);
+  } catch (error) {
+    // A payment or expiry can win a race with cancellation. Confirm its final state.
+    if (!(error instanceof JaymoneyError)) throw error;
+  }
+  const current = await reconcilePurchase(purchase);
+  if (current.status === "pending") throw new BillingError(409, "Pix cancellation has not been confirmed yet.");
+  return current;
+}
+
 export async function createCoinPurchase(userId: string, input: z.infer<typeof createPurchaseSchema>) {
   const config = requireJaymoneyConfig();
+  if (!checkoutAvailable()) throw new BillingError(503, "Coin purchases are currently unavailable.");
   const pack = coinPacks.find(({ id }) => id === input.packId);
   if (!pack) throw new BillingError(400, "Unknown coin pack.");
 
@@ -135,6 +161,9 @@ export async function createCoinPurchase(userId: string, input: z.infer<typeof c
       if (pending) {
         if (pending.project !== config.project || pending.livemode !== config.livemode) {
           throw new BillingError(503, "A Pix purchase is pending under a different payment configuration.");
+        }
+        if (pending.packId !== pack.id || pending.payerName !== input.payerName) {
+          return { purchase: pending, claimed: false };
         }
         const recentlyAttempted = pending.lastCreateAttemptAt &&
           now.getTime() - pending.lastCreateAttemptAt.getTime() < CREATE_COOLDOWN_MS;
@@ -163,6 +192,7 @@ export async function createCoinPurchase(userId: string, input: z.infer<typeof c
           project: config.project,
           livemode: config.livemode,
           lastCreateAttemptAt: now,
+          nextCheckAt: new Date(now.getTime() + 60_000),
         },
       });
       return { purchase, claimed: true };
@@ -176,27 +206,36 @@ export async function createCoinPurchase(userId: string, input: z.infer<typeof c
       return reconciled;
     }
 
-    let charge: JaymoneyCharge;
-    try {
-      charge = await createJaymoneyCharge(config, purchase);
-    } catch (error) {
-      // JayMoney explicitly rejects these attempts before a charge is created.
-      // For ambiguous failures, keep the reservation and retry with the same idempotency key.
-      if (error instanceof JaymoneyError && (error.code === "amounts_exhausted" ||
-        (error.status !== undefined && [400, 401, 403].includes(error.status)))) {
-        await prisma.coinPurchase.updateMany({
-          where: { id: purchase.id, status: "pending", jaymoneyChargeId: null },
-          data: { status: "canceled" },
-        });
-      }
-      throw error;
-    }
-
-    // Creation responses alone never authorize a credit.
-    const verified = charge.status === "pending" ? charge : await getJaymoneyCharge(config, charge.id);
-    if (verified.id !== charge.id) throw new BillingError(502, "Could not verify the Pix charge.");
-    return prisma.$transaction((tx) => applyCharge(tx, purchase, verified));
+    return finishPixSetup(purchase);
   }
+}
+
+/** Retry only this reservation, always with its original provider idempotency key. */
+export async function finishPixSetup(purchase: CoinPurchase) {
+  const config = requireJaymoneyConfig();
+  if (purchase.project !== config.project || purchase.livemode !== config.livemode) {
+    throw new BillingError(503, "The Pix configuration changed.");
+  }
+  let charge: JaymoneyCharge;
+  try {
+    charge = await createJaymoneyCharge(config, purchase);
+  } catch (error) {
+    // JayMoney explicitly rejects these attempts before a charge is created.
+    // For ambiguous failures, keep the reservation and retry with the same idempotency key.
+    if (error instanceof JaymoneyError && (error.code === "amounts_exhausted" ||
+      (error.status !== undefined && [400, 401, 403].includes(error.status)))) {
+      await prisma.coinPurchase.updateMany({
+        where: { id: purchase.id, status: "pending", jaymoneyChargeId: null },
+        data: { status: "canceled" },
+      });
+    }
+    throw error;
+  }
+
+  // Creation responses alone never authorize a credit.
+  const verified = charge.status === "pending" ? charge : await getJaymoneyCharge(config, charge.id);
+  if (verified.id !== charge.id) throw new BillingError(502, "Could not verify the Pix charge.");
+  return prisma.$transaction((tx) => applyCharge(tx, purchase, verified));
 }
 
 export const webhookEventSchema = z.object({
@@ -212,30 +251,31 @@ export const webhookEventSchema = z.object({
 export async function processJaymoneyWebhook(event: z.infer<typeof webhookEventSchema>) {
   const config = requireJaymoneyConfig();
 
+  if (event.livemode !== config.livemode || event.data.project !== config.project ||
+      !event.data.charge_id || (event.type !== "charge.paid" && event.type !== "charge.expired")) return;
+  if (await prisma.jaymoneyWebhookEvent.findUnique({ where: { id: event.id } })) return;
+
+  // No transaction or row lock is held across a network request.
+  const charge = await getJaymoneyCharge(config, event.data.charge_id);
+  if (charge.id !== event.data.charge_id || charge.project !== config.project || charge.livemode !== config.livemode) {
+    throw new BillingError(502, "Could not verify the webhook charge.");
+  }
+  if (charge.status === "pending" || (event.type === "charge.paid" && charge.status !== "paid")) {
+    throw new BillingError(503, "The payment status has not been confirmed yet.");
+  }
+
   await prisma.$transaction(async (tx) => {
-    // A failed confirmation rolls this back so delivery can safely be retried.
     const inserted = await tx.jaymoneyWebhookEvent.createMany({
       data: { id: event.id },
       skipDuplicates: true,
     });
-    if (!inserted.count || event.livemode !== config.livemode || event.data.project !== config.project ||
-      !event.data.charge_id || (event.type !== "charge.paid" && event.type !== "charge.expired")) return;
-
-    const charge = await getJaymoneyCharge(config, event.data.charge_id);
-    if (charge.id !== event.data.charge_id || charge.project !== config.project || charge.livemode !== config.livemode) {
-      throw new BillingError(502, "Could not verify the webhook charge.");
-    }
-    if (charge.status === "pending" || (event.type === "charge.paid" && charge.status !== "paid")) {
-      // Allow JayMoney to retry if the status endpoint lags behind the event.
-      throw new BillingError(503, "The payment status has not been confirmed yet.");
-    }
-
+    if (!inserted.count) return;
     const purchaseId = charge.metadata?.purchase_id;
     const purchase = typeof purchaseId === "string"
       ? await tx.coinPurchase.findUnique({ where: { id: purchaseId } })
       : null;
     if (purchase) await applyCharge(tx, purchase, charge);
-  }, { timeout: 20_000 });
+  });
 }
 
 export function purchaseDetails(purchase: CoinPurchase): PurchaseDetails {

@@ -95,3 +95,7 @@ export function createJaymoneyCharge(config: JaymoneyConfig, purchase: {
 export function getJaymoneyCharge(config: JaymoneyConfig, chargeId: string) {
   return requestCharge(config, `/charges/${encodeURIComponent(chargeId)}`);
 }
+
+export function cancelJaymoneyCharge(config: JaymoneyConfig, chargeId: string) {
+  return requestCharge(config, `/charges/${encodeURIComponent(chargeId)}/cancel`, { method: "POST" });
+}

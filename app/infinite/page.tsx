@@ -15,7 +15,7 @@ export default async function InfinitePage() {
       <AppHeader active="infinite" />
       <PageContainer width="narrow">
         <Suspense fallback={<PageHeader title="Infinite" description="Loading Infinite…" />}>
-          <InfiniteFeed generationOptions={generationOptions} />
+          <InfiniteFeed userId={session?.user.id} generationOptions={generationOptions} />
         </Suspense>
       </PageContainer>
     </main>

@@ -13,6 +13,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type RefObject, type SetStateAction } from "react";
 
 import { AiTierPicker, canAffordTier, GenerationIssueMessage, type GenerationIssue } from "@/components/ai-tier-picker";
+import { useGenerationRequest } from "@/components/use-generation-request";
 import { HskBadge } from "@/components/hsk-badge";
 import { EmptyState, PageHeader } from "@/components/page";
 import { ReaderBottomToolbar, ReaderContent } from "@/components/reader-content";
@@ -85,13 +86,7 @@ function lessonIssue(error: unknown): GenerationIssue {
   };
 }
 
-async function fetchNextSlide(hskLevel: HskLevel, tier: AiTier, signal?: AbortSignal): Promise<Slide> {
-  const res = await fetch("/api/infinite/next", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ hskLevel, tier }),
-    signal,
-  });
+async function parseSlide(res: Response): Promise<Slide> {
   const data = (await res.json()) as {
     ok: boolean;
     error?: string;
@@ -119,34 +114,21 @@ async function fetchNextSlide(hskLevel: HskLevel, tier: AiTier, signal?: AbortSi
   };
 }
 
-async function fetchNextDistinctSlide(
-  hskLevel: HskLevel,
-  tier: AiTier,
-  excludeIds: ReadonlySet<string>,
-  signal?: AbortSignal,
-): Promise<Slide | null> {
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const slide = await fetchNextSlide(hskLevel, tier, signal);
-    if (slide.mode === "generated" || !excludeIds.has(slide.storyId)) {
-      return slide;
-    }
-  }
-  return null;
-}
-
 function LessonSlide({
+  userId,
   slide,
   index,
   scrollRef,
   onDominant,
 }: {
+  userId?: string;
   slide: Slide;
   index: number;
   scrollRef: RefObject<HTMLDivElement | null>;
   onDominant: (index: number) => void;
 }) {
   const cardRef = useRef<HTMLElement>(null);
-  const markedRead = useRef(false);
+  const viewed = useRef(false);
   const { storyId, readerStory, mode, targetHanzi } = slide;
 
   useEffect(() => {
@@ -161,15 +143,14 @@ function LessonSlide({
           return;
         }
         onDominant(index);
-        if (markedRead.current) return;
-        markedRead.current = true;
+        if (viewed.current) return;
+        viewed.current = true;
 
         const options = {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ storyId }),
         };
-        fetch("/api/stories/read", options).catch(() => {});
         fetch("/api/views/story", options).catch(() => {});
       },
       { root, threshold: 0.55 },
@@ -209,13 +190,13 @@ function LessonSlide({
         </Link>
       </div>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col px-3 py-3 sm:px-5 sm:py-4">
-        <ReaderContent story={readerStory} variant="slide" suppressToolbar />
+        <ReaderContent userId={userId} story={readerStory} variant="slide" suppressToolbar />
       </div>
     </article>
   );
 }
 
-export function InfiniteFeed({ generationOptions }: { generationOptions: GenerationOptions | null }) {
+export function InfiniteFeed({ generationOptions, userId }: { userId?: string; generationOptions: GenerationOptions | null }) {
   const signedIn = Boolean(generationOptions);
   const hskLevel = parseHsk(useSearchParams().get("hsk"));
 
@@ -239,6 +220,7 @@ export function InfiniteFeed({ generationOptions }: { generationOptions: Generat
     return (
       <LessonStream
         key={hskLevel}
+        userId={userId}
         hskLevel={hskLevel}
         generationOptions={generationOptions}
         onChangeLevel={() => {
@@ -284,7 +266,7 @@ export function InfiniteFeed({ generationOptions }: { generationOptions: Generat
           <Link href="/sign-in" className="inline-flex h-9 shrink-0 items-center rounded-full font-medium text-primary hover:underline">
             Sign in
           </Link>
-          <span>Get picks based on what you’ve read, plus new lessons when nothing matches.</span>
+          <span>Get picks based on what you’ve read and save your progress.</span>
         </div>
       ) : null}
     </div>
@@ -292,6 +274,7 @@ export function InfiniteFeed({ generationOptions }: { generationOptions: Generat
 }
 
 function LessonStream({
+  userId,
   hskLevel,
   generationOptions,
   onChangeLevel,
@@ -299,59 +282,62 @@ function LessonStream({
   hskLevel: HskLevel;
   generationOptions: GenerationOptions | null;
   onChangeLevel: () => void;
+  userId?: string;
 }) {
   const router = useRouter();
   const signedIn = Boolean(generationOptions);
   const [tier, setTier] = useState<AiTier>("free");
-  const [paidLoading, setPaidLoading] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const generate = useGenerationRequest();
   const [slides, setSlides] = useState<Slide[]>([]);
   const [position, setPosition] = useState({ current: 0, furthest: 0 });
   const [error, setError] = useState<GenerationIssue | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const endpoint = "/api/infinite/next";
 
+  // Only the catalog may prefetch. Generation always follows a deliberate action.
   const needsNextLesson = position.furthest >= slides.length - 1;
+  const appendSlide = useCallback((next: Slide) => {
+    if (slides.length >= 40) {
+      setPosition(({ current, furthest }) => ({ current: Math.max(0, current - 1), furthest: furthest - 1 }));
+      setSlides([...slides.slice(1), next]);
+    } else {
+      setSlides([...slides, next]);
+    }
+  }, [slides]);
+
   useEffect(() => {
-    if (tier !== "free" || error || !needsNextLesson) return;
-
+    if (error || generating || !needsNextLesson) return;
     const request = new AbortController();
-    const excludedIds = new Set(slides.map((slide) => slide.storyId));
-    fetchNextDistinctSlide(hskLevel, "free", excludedIds, request.signal)
-      .then((next) => {
-        if (request.signal.aborted) return;
-        if (next) {
-          setSlides((previous) => [...previous, next]);
-          if (next.mode === "generated") router.refresh();
-        } else {
-          setError({ message: "No more distinct lessons at this level." });
-        }
-      })
-      .catch((cause: unknown) => {
-        if (!request.signal.aborted) {
-          setError(lessonIssue(cause));
-          if (signedIn) router.refresh();
-        }
-      });
-
+    void fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ hskLevel, excludeIds: slides.map((slide) => slide.storyId) }),
+      signal: request.signal,
+    }).then(parseSlide).then((next) => {
+      if (!request.signal.aborted) appendSlide(next);
+    }).catch((cause: unknown) => {
+      if (!request.signal.aborted) setError(lessonIssue(cause));
+    });
     return () => request.abort();
-  }, [error, hskLevel, needsNextLesson, router, signedIn, slides, tier]);
+  }, [appendSlide, error, generating, hskLevel, needsNextLesson, slides]);
 
-  const canRequestPaid = generationOptions && tier !== "free" && canAffordTier(generationOptions, tier, "story");
+  const price = generationOptions?.tiers.find((option) => option.id === tier)?.prices.story;
+  const canGenerate = generationOptions && canAffordTier(generationOptions, tier, "story")
+    && (tier !== "free" || generationOptions.quota.remaining > 0);
 
-  async function requestPaidLesson() {
-    if (!canRequestPaid || paidLoading || !needsNextLesson) return;
-    setError(null);
-    setPaidLoading(true);
+  async function requestPrivateLesson() {
+    if (!canGenerate || generating || !needsNextLesson) return;
+    setGenerating(true);
     try {
-      const next = await fetchNextDistinctSlide(hskLevel, tier, new Set(slides.map(({ storyId }) => storyId)));
-      if (next) {
-        setSlides((previous) => [...previous, next]);
-      } else {
-        setError({ message: "No more distinct lessons at this level." });
-      }
+      const next = await parseSlide(await generate(endpoint, { hskLevel, tier, generate: true }));
+      appendSlide(next);
+      setError(null);
+      if (slides.length) requestAnimationFrame(() => goToLesson(Math.min(slides.length, 39)));
     } catch (cause) {
       setError(lessonIssue(cause));
     } finally {
-      setPaidLoading(false);
+      setGenerating(false);
       router.refresh();
     }
   }
@@ -369,16 +355,14 @@ function LessonStream({
 
   const atLastLesson = position.current >= slides.length - 1;
   const currentSlide = slides[position.current];
-  const paidAction = tier === "free" ? null : (
-    <Button
-      variant="outline"
-      disabled={paidLoading || !canRequestPaid}
-      aria-busy={paidLoading}
-      onClick={() => void requestPaidLesson()}
-    >
-      {paidLoading ? "Finding a lesson…" : "Find next lesson"}
-    </Button>
-  );
+  const generateAction = generationOptions?.available && error && atLastLesson ? (
+    <div className="mb-3 rounded-2xl border border-border bg-card p-3 sm:p-4">
+      <AiTierPicker options={generationOptions} tier={tier} action="story" disabled={generating} onChange={setTier} />
+      <Button disabled={generating || !canGenerate} aria-busy={generating} onClick={requestPrivateLesson}>
+        {generating ? "Writing…" : `Generate private lesson · ${price ? price + " coins" : "Free"}`}
+      </Button>
+    </div>
+  ) : null;
 
   return (
     <div className="flex min-h-[32rem] flex-col pb-2 sm:pb-4">
@@ -392,31 +376,16 @@ function LessonStream({
           </div>
         }
       />
-      {generationOptions ? (
-        <div className="mb-3 rounded-2xl border border-border bg-card p-3 sm:p-4">
-          <AiTierPicker
-            options={generationOptions}
-            tier={tier}
-            action="story"
-            disabled={paidLoading}
-            onChange={(value) => { setTier(value); setError(null); }}
-          />
-          <p className="text-xs text-muted-foreground">Coins apply only when Infinite needs to generate a new lesson.</p>
-        </div>
-      ) : null}
+      {generateAction}
       {slides.length === 0 ? (
         error ? (
           <EmptyState
             icon={<BookOpenText aria-hidden="true" />}
-            title="Couldn’t start the feed"
+            title="No more lessons here"
             description={<span role="alert"><GenerationIssueMessage issue={error} /></span>}
-            action={paidAction ?? <Button onClick={() => setError(null)}>Try again</Button>}
+            action={<Button disabled={generating} onClick={() => setError(null)}>Check again</Button>}
             className="mt-2"
           />
-        ) : paidAction ? (
-          <div className="mt-2 flex justify-center rounded-2xl border border-border bg-card p-6 shadow-card">
-            {paidAction}
-          </div>
         ) : (
           <div role="status" className="mt-2 flex items-center justify-center gap-2 rounded-2xl border border-border bg-card py-12 text-sm text-muted-foreground shadow-card">
             <Loader2 aria-hidden="true" className="size-4 animate-spin text-primary" />
@@ -428,7 +397,7 @@ function LessonStream({
           <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-surface-sunken px-3 py-1.5 sm:px-5">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
               <span className="text-sm font-medium tabular-nums text-ink-soft">Lesson {position.current + 1}</span>
-              {atLastLesson && !error && tier === "free" ? (
+              {atLastLesson && !error ? (
                 <span role="status" className="text-xs text-muted-foreground">Finding the next lesson…</span>
               ) : null}
             </div>
@@ -456,14 +425,22 @@ function LessonStream({
 
           <div
             ref={scrollRef}
+            onScroll={(event) => {
+              const el = event.currentTarget;
+              const index = Math.round(el.scrollTop / el.clientHeight);
+              if (index >= 0 && index < slides.length && index !== position.current) setDominant(index);
+            }}
             aria-label="Infinite lessons"
             role="region"
             tabIndex={0}
             className="scrollbar-none min-h-0 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-y-contain focus-visible:-outline-offset-2"
           >
-            {slides.map((slide, index) => (
+            {slides.map((slide, index) => Math.abs(index - position.current) > 1 ? (
+              <div key={slide.storyId} aria-hidden="true" className="h-full snap-start snap-always" />
+            ) : (
               <LessonSlide
                 key={slide.storyId}
+                userId={userId}
                 slide={slide}
                 index={index}
                 scrollRef={scrollRef}
@@ -472,16 +449,16 @@ function LessonStream({
             ))}
           </div>
 
-          {atLastLesson && (error || paidAction) ? (
+          {atLastLesson && error ? (
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-t border-border px-3 py-1.5 sm:px-5">
               {error ? <p role="alert" className="text-xs text-muted-foreground"><GenerationIssueMessage issue={error} /></p> : null}
-              {paidAction ?? <Button variant="ghost" onClick={() => setError(null)}>Try again</Button>}
+              <Button disabled={generating} variant="ghost" onClick={() => setError(null)}>Check again</Button>
             </div>
           ) : null}
 
           {currentSlide ? (
             <div className="shrink-0 border-t border-border bg-surface-sunken pb-3 max-sm:[&>div]:px-1 max-sm:[&_button]:px-1.5">
-              <LessonReadingSettings story={currentSlide.readerStory} />
+              <LessonReadingSettings userId={userId} story={currentSlide.readerStory} />
             </div>
           ) : null}
         </div>
@@ -499,7 +476,7 @@ function LessonStream({
   );
 }
 
-function LessonReadingSettings({ story }: { story: ReaderStory }) {
+function LessonReadingSettings({ story, userId }: { story: ReaderStory; userId?: string }) {
   const preferences = useReaderPreferences();
 
   function setPreference(key: keyof typeof preferences, value: SetStateAction<boolean>) {
@@ -508,6 +485,7 @@ function LessonReadingSettings({ story }: { story: ReaderStory }) {
 
   return (
     <ReaderBottomToolbar
+      userId={userId}
       story={story}
       placement="static"
       {...preferences}

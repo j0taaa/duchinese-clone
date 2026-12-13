@@ -1,9 +1,11 @@
 import { hydrateSeries } from "@/lib/series";
 import type { AiUsageProfileRow } from "@/lib/story-service";
-import type { AppStory } from "@/lib/stories";
+import type { AppStory, StorySummary } from "@/lib/stories";
 import type { VocabularyLevelGroup } from "@/lib/vocabulary";
 
-export function serializeStory(story: AppStory) {
+type CatalogStory = StorySummary & Pick<AppStory, "type" | "authorUserId" | "visibility" | "updatedAt">;
+
+function serializeSummary(story: CatalogStory) {
   return {
     id: story.id,
     slug: story.slug,
@@ -13,7 +15,6 @@ export function serializeStory(story: AppStory) {
     excerpt: story.excerpt,
     hskLevel: story.hskLevel,
     type: story.type,
-    sections: story.sections,
     createdAt: new Date(story.createdAt).toISOString(),
     updatedAt: new Date(story.updatedAt).toISOString(),
     authorName: story.authorName,
@@ -23,6 +24,31 @@ export function serializeStory(story: AppStory) {
     isPublic: story.visibility !== "private_user",
     seriesGroupSlug: story.seriesGroupSlug,
     seriesEpisode: story.seriesEpisode,
+  };
+}
+
+export function serializeStory(story: AppStory) {
+  return { ...serializeSummary(story), sections: story.sections };
+}
+
+/** V2 sends one copy per story. Series refer to the same summaries by ID. */
+export function serializeMobileCatalog(stories: CatalogStory[]) {
+  return {
+    stories: stories.map(serializeSummary),
+    series: hydrateSeries(stories).map((series) => {
+      const owner = series.stories.find((story) => story.authorUserId);
+      return {
+        slug: series.slug,
+        title: series.title,
+        titleTranslation: series.titleTranslation,
+        summary: series.summary,
+        hskLevel: series.hskLevel,
+        storyIds: series.stories.map((story) => story.id),
+        isPublic: series.stories.every((story) => story.visibility !== "private_user"),
+        ownerUserId: owner?.authorUserId ?? null,
+        ownerName: owner?.authorName ?? null,
+      };
+    }),
   };
 }
 
@@ -37,7 +63,7 @@ export function serializeSeriesFromStories(stories: AppStory[]) {
       summary: series.summary,
       hskLevel: series.hskLevel,
       stories: series.stories.map(serializeStory),
-      isPublic: series.stories.some((story) => story.visibility === "public_user"),
+      isPublic: series.stories.every((story) => story.visibility !== "private_user"),
       ownerUserId: firstOwned?.authorUserId ?? null,
       ownerName: firstOwned?.authorName ?? null,
     };

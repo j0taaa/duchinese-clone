@@ -10,6 +10,9 @@ const defaults = {
   showPinyin: true,
   showEnglish: true,
   showCharacters: true,
+  largeText: false,
+  extraSpacing: false,
+  plainText: false,
 };
 
 type Preference = keyof typeof defaults;
@@ -28,6 +31,9 @@ function parsePreferences(raw: string | null) {
     if (!value) return null;
 
     return {
+      largeText: value.largeText === true,
+      extraSpacing: value.extraSpacing === true,
+      plainText: value.plainText === true,
       showPinyin: typeof value.showPinyin === "boolean" ? value.showPinyin : defaults.showPinyin,
       showEnglish: typeof value.showEnglish === "boolean" ? value.showEnglish : defaults.showEnglish,
       showCharacters: typeof value.showCharacters === "boolean" ? value.showCharacters : defaults.showCharacters,

@@ -3,10 +3,10 @@ import { applyCoinChange } from "@/lib/coins";
 import type { Prisma } from "@/lib/generated/prisma/client";
 
 /** Complete the lease in the same transaction that saves the generated work. */
-export async function completeGenerationLease(tx: Prisma.TransactionClient, id: string, userId: string) {
+export async function completeGenerationLease(tx: Prisma.TransactionClient, id: string, userId: string, resultSlug: string) {
   const { count } = await tx.aiGenerationRequest.updateMany({
     where: { id, userId, activeUntil: { gt: new Date() } },
-    data: { activeUntil: null },
+    data: { activeUntil: null, resultSlug },
   });
   if (!count) throw aiGenerationTimeout();
 }

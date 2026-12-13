@@ -34,8 +34,8 @@ export default function LibraryScreen() {
   );
 
   const standaloneStories = useMemo(
-    () => getStandaloneStories(filteredStories, filteredSeries),
-    [filteredStories, filteredSeries],
+    () => getStandaloneStories(filteredStories, publicSeries),
+    [filteredStories, publicSeries],
   );
   const starterStories = standaloneStories.filter((story) => story.isSeeded);
   const communityStories = standaloneStories.filter((story) => !story.isSeeded);
@@ -44,8 +44,8 @@ export default function LibraryScreen() {
     [generatedSeries, hsk, query],
   );
   const latestUserStandalone = useMemo(
-    () => getStandaloneStories(filterStories(generatedStories, query, hsk), latestUserSeries),
-    [generatedStories, hsk, latestUserSeries, query],
+    () => getStandaloneStories(filterStories(generatedStories, query, hsk), generatedSeries),
+    [generatedStories, hsk, generatedSeries, query],
   );
 
   return (
@@ -54,7 +54,7 @@ export default function LibraryScreen() {
         <Text style={styles.eyebrow}>Browse Library</Text>
         <Text style={styles.title}>Read graded Chinese stories on your phone</Text>
         <Text style={styles.subtitle}>
-          This mobile scaffold mirrors the web app's library, reader, series, and AI lesson flow.
+          Search stories and series or choose your HSK level.
         </Text>
         <TextInput
           value={query}

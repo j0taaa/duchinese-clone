@@ -1,4 +1,4 @@
-import type { CoinPurchaseStatus } from "@/lib/generated/prisma/enums";
+export type CoinPurchaseStatus = "pending" | "paid" | "expired" | "canceled";
 
 export type CoinPackOption = {
   id: string;

@@ -14,7 +14,7 @@ export default function OfflinePage() {
       <PageContainer width="narrow">
         <PageHeader
           title="You’re offline"
-          description="Reconnect to keep reading, then reload this page."
+          description="Open a saved HanziLane lesson from your Downloads folder, or reconnect and reload this page."
         />
       </PageContainer>
     </main>

@@ -10,6 +10,7 @@ import { buildStoryTopicViaWordBankAndLlm } from "@/lib/story-topic-pipeline";
 import {
   createGeneratedSeries,
   createGeneratedStory,
+  getAccessibleStoryBySlug,
   newSeriesGroupSlug,
   validateSuggestedReviewCharactersForUser,
 } from "@/lib/story-service";
@@ -19,7 +20,7 @@ import {
   storyTypeValues,
   storyVisibilityValues,
 } from "@/lib/stories";
-import { slugify } from "@/shared/content-utils";
+import { newStorySlug } from "@/lib/story-slug";
 import { MAX_GENERATION_TOPIC_LENGTH } from "@/shared/generation-limits";
 
 const generateSchema = z.object({
@@ -48,7 +49,8 @@ export async function handleStoryGeneration(request: Request, userId: string) {
     const input = parsed.data;
 
     // Check vocabulary targets before spending a quota slot.
-    const focusCharacters = !input.topic && input.useVocabularyTargets
+    const needsReview = !input.topic && input.useVocabularyTargets;
+    const focusCharacters = needsReview
       ? await validateSuggestedReviewCharactersForUser({
           userId,
           hskLevel: input.hskLevel,
@@ -56,7 +58,16 @@ export async function handleStoryGeneration(request: Request, userId: string) {
         })
       : [];
 
-    return await withAiGeneration(userId, { tier: input.tier, action: input.creationMode }, async (generation) => {
+    if (needsReview && input.reviewCharacters.length && focusCharacters.length !== new Set(input.reviewCharacters).size) {
+      throw new AiGenerationError(400, "Please choose review characters from the selected HSK range.");
+    }
+
+    const story = await withAiGeneration(userId, {
+      tier: input.tier,
+      action: input.creationMode,
+      requestKey: request.headers.get("Idempotency-Key"),
+      input: { kind: "studio", ...input },
+    }, async (generation) => {
       const topic = input.topic || await buildStoryTopicViaWordBankAndLlm(generation, input.hskLevel);
       const storyLevel = mapHskLevelToStoryLevel(input.hskLevel);
 
@@ -91,18 +102,7 @@ export async function handleStoryGeneration(request: Request, userId: string) {
           generationRequestId: generation.id,
         });
 
-        return NextResponse.json({
-          ok: true,
-          kind: "series" as const,
-          series: {
-            slug: result.seriesSlug,
-            titleTranslation: seriesTitleTranslation,
-          },
-          firstStory: {
-            slug: result.firstStory.slug,
-            titleTranslation: result.firstStory.titleTranslation,
-          },
-        });
+        return result.firstStory;
       }
 
       const generated = await generateStoryWithModel(generation, {
@@ -113,14 +113,9 @@ export async function handleStoryGeneration(request: Request, userId: string) {
         focusCharacters,
       });
 
-      const baseSlug =
-        slugify(generated.titleTranslation) ||
-        slugify(generated.title) ||
-        `story-${Date.now()}`;
-
-      const story = await createGeneratedStory({
+      return createGeneratedStory({
         userId,
-        slug: `${baseSlug}-${Date.now().toString().slice(-5)}`,
+        slug: newStorySlug(generated.titleTranslation, generated.title),
         title: generated.title,
         titleTranslation: generated.titleTranslation,
         summary: generated.summary,
@@ -136,17 +131,24 @@ export async function handleStoryGeneration(request: Request, userId: string) {
         lessonLength: input.length,
         generationRequestId: generation.id,
       });
+    }, async (slug) => {
+      const saved = await getAccessibleStoryBySlug(slug, userId);
+      if (!saved || saved.authorUserId !== userId) throw new AiGenerationError(404, "Lesson no longer available.");
+      return saved;
+    });
 
+    if (input.creationMode === "series") {
       return NextResponse.json({
         ok: true,
-        kind: "story" as const,
-        story: {
-          id: story.id,
-          slug: story.slug,
-          title: story.title,
-          titleTranslation: story.titleTranslation,
-        },
+        kind: "series" as const,
+        series: { slug: story.seriesGroupSlug, titleTranslation: story.seriesTitleTranslation },
+        firstStory: { slug: story.slug, titleTranslation: story.titleTranslation },
       });
+    }
+    return NextResponse.json({
+      ok: true,
+      kind: "story" as const,
+      story: { id: story.id, slug: story.slug, title: story.title, titleTranslation: story.titleTranslation },
     });
   } catch (error) {
     return generationErrorResponse(error, "Failed to generate a story. Please try again.");

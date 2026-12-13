@@ -12,6 +12,7 @@ import type { StorySummary } from "@/lib/stories";
 import { cn } from "@/lib/utils";
 
 type ReaderLayoutProps = {
+  userId?: string;
   stories: StorySummary[];
   story: ReaderStory;
   series?: AppSeries<StorySummary> | null;
@@ -19,6 +20,7 @@ type ReaderLayoutProps = {
 };
 
 export function ReaderLayout({
+  userId,
   stories,
   story,
   series,
@@ -43,6 +45,8 @@ export function ReaderLayout({
       >
         {hasLessons ? <StorySidebar {...sidebar} variant="rail" /> : null}
         <ReaderContent
+          userId={userId}
+          completed={readStoryIds.includes(story.id)}
           story={story}
           heading={
             <header key="story-heading" className="border-b border-border pb-6 sm:pb-8">

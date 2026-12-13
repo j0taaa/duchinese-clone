@@ -30,6 +30,7 @@ const modes: GenerationInput["mode"][] = ["story", "series"];
 
 export default function GenerateScreen() {
   const {
+    generationAvailable,
     generateLesson,
     generatedStories,
     isSignedIn,
@@ -60,20 +61,20 @@ export default function GenerateScreen() {
 
     const token: string = sessionToken;
 
-    let isCancelled = false;
+    const controller = new AbortController();
 
     async function loadReviewCharacters() {
       setReviewError(null);
       setIsLoadingReviewCharacters(true);
 
       try {
-        const data = await mobileApi.fetchReviewCharacters(token, hskLevel);
+        const data = await mobileApi.fetchReviewCharacters(token, hskLevel, controller.signal);
 
-        if (!isCancelled) {
+        if (!controller.signal.aborted) {
           setReviewCharacters(data.characters);
         }
       } catch (reviewCharactersError) {
-        if (!isCancelled) {
+        if (!controller.signal.aborted) {
           setReviewCharacters([]);
           setReviewError(
             reviewCharactersError instanceof Error
@@ -82,7 +83,7 @@ export default function GenerateScreen() {
           );
         }
       } finally {
-        if (!isCancelled) {
+        if (!controller.signal.aborted) {
           setIsLoadingReviewCharacters(false);
         }
       }
@@ -91,7 +92,7 @@ export default function GenerateScreen() {
     void loadReviewCharacters();
 
     return () => {
-      isCancelled = true;
+      controller.abort();
     };
   }, [hskLevel, sessionToken, useVocabularyTargets]);
 
@@ -138,7 +139,7 @@ export default function GenerateScreen() {
       <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
         <EmptyState
           title="Sign in to generate lessons"
-          message="The web app gates generation behind an account. This mobile replica does the same."
+          message="Sign in to create and save stories in your library."
         />
         <View style={styles.buttonRow}>
           <Pressable onPress={() => router.push("/auth/sign-in")} style={styles.primaryButton}>
@@ -152,13 +153,17 @@ export default function GenerateScreen() {
     );
   }
 
+  if (!generationAvailable) {
+    return <EmptyState title="Generation unavailable" message="You can still read stories from the library." />;
+  }
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <View style={styles.hero}>
         <Text style={styles.eyebrow}>AI lesson builder</Text>
         <Text style={styles.title}>Generate something new to read</Text>
         <Text style={styles.subtitle}>
-          This screen uses the website backend for story and series generation, including optional overdue-vocabulary targeting.
+          Create a new story or series using one free request.
         </Text>
       </View>
 
@@ -183,7 +188,11 @@ export default function GenerateScreen() {
         <Text style={styles.label}>Topic or direction</Text>
         <TextInput
           value={topic}
-          onChangeText={setTopic}
+          onChangeText={(value) => {
+            setTopic(value);
+            if (value.trim()) setUseVocabularyTargets(false);
+          }}
+          maxLength={500}
           placeholder="Two classmates finding a quiet cafe to study"
           placeholderTextColor="#a4958d"
           style={styles.textInput}
@@ -196,17 +205,19 @@ export default function GenerateScreen() {
             active={!useVocabularyTargets}
             onPress={() => setUseVocabularyTargets(false)}
           />
-          <Pill
+          {topic.trim() ? (
+            <Text style={styles.reviewSubtitle}>Clear the topic to use review characters.</Text>
+          ) : <Pill
             label="Use overdue words"
             active={useVocabularyTargets}
             onPress={() => setUseVocabularyTargets(true)}
-          />
+          />}
         </ScrollView>
         {useVocabularyTargets ? (
           <View style={styles.reviewCard}>
             <Text style={styles.reviewTitle}>Suggested review characters</Text>
             <Text style={styles.reviewSubtitle}>
-              Pulled from your real reading history, similar to the website's overdue vocabulary suggestions.
+              Selected from your reading history and HSK level.
             </Text>
             {isLoadingReviewCharacters ? (
               <ActivityIndicator color={colors.accent} />
@@ -278,7 +289,7 @@ export default function GenerateScreen() {
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
-        <Pressable onPress={handleGenerate} disabled={isSubmitting} style={styles.primaryButton}>
+        <Pressable onPress={handleGenerate} disabled={isSubmitting || isLoadingReviewCharacters || Boolean(useVocabularyTargets && reviewError)} style={styles.primaryButton}>
           {isSubmitting ? (
             <ActivityIndicator color="#ffffff" />
           ) : (

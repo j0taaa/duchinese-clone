@@ -1,7 +1,7 @@
 
 import { mobileJson, mobileOptions } from "@/lib/mobile-api";
 import { getRequestSession } from "@/lib/session";
-import { storyIdBodySchema } from "@/lib/story-activity";
+import { storyProgressSchema } from "@/lib/story-activity";
 import { markStoryRead } from "@/lib/story-service";
 
 export function OPTIONS(request: Request) {
@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     return mobileJson(request, { ok: true, skipped: true });
   }
 
-  const parsed = storyIdBodySchema.safeParse(await request.json().catch(() => ({})));
+  const parsed = storyProgressSchema.safeParse(await request.json().catch(() => ({})));
 
   if (!parsed.success) {
     return mobileJson(
@@ -25,7 +25,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!await markStoryRead(session.user.id, parsed.data.storyId)) {
+  if (!await markStoryRead(session.user.id, parsed.data.storyId, parsed.data)) {
     return mobileJson(request, { ok: false, error: "Story not found." }, { status: 404 });
   }
   return mobileJson(request, { ok: true });

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getServerSession } from "@/lib/session";
-import { storyIdBodySchema } from "@/lib/story-activity";
+import { storyProgressSchema } from "@/lib/story-activity";
 import { markStoryRead } from "@/lib/story-service";
 
 export async function POST(request: Request) {
@@ -11,7 +11,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, skipped: true });
   }
 
-  const parsed = storyIdBodySchema.safeParse(await request.json().catch(() => ({})));
+  const parsed = storyProgressSchema.safeParse(await request.json().catch(() => ({})));
 
   if (!parsed.success) {
     return NextResponse.json(
@@ -20,7 +20,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!await markStoryRead(session.user.id, parsed.data.storyId)) {
+  if (!await markStoryRead(session.user.id, parsed.data.storyId, parsed.data)) {
     return NextResponse.json({ ok: false, error: "Story not found." }, { status: 404 });
   }
 

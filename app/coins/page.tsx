@@ -4,10 +4,10 @@ import { AppHeader } from "@/components/app-header";
 import { CoinCheckout } from "@/components/coin-checkout";
 import { PageContainer, PageHeader, SectionHeader } from "@/components/page";
 import { getAiTierOptions } from "@/lib/ai-tiers";
-import { coinPacks, purchaseDetails } from "@/lib/coin-billing";
+import { checkoutAvailable, coinPacks, purchaseDetails } from "@/lib/coin-billing";
 import { getCoinBalance } from "@/lib/coins";
 import type { CoinLedgerReason } from "@/lib/generated/prisma/enums";
-import { getJaymoneyConfig } from "@/lib/jaymoney";
+import { sweepExpiredGenerationDebits } from "@/lib/ai-generation-lease";
 import { prisma } from "@/lib/prisma";
 import { requireServerSession } from "@/lib/session";
 import { formatBrl } from "@/shared/coin-purchases";
@@ -24,6 +24,7 @@ const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone
 export default async function CoinsPage() {
   const { user } = await requireServerSession();
   const userId = user.id;
+  await prisma.$transaction(tx => sweepExpiredGenerationDebits(tx, userId, new Date()));
   const [balance, pending, purchases, ledger] = await Promise.all([
     getCoinBalance(userId),
     prisma.coinPurchase.findFirst({ where: { userId, status: "pending" } }),
@@ -49,7 +50,7 @@ export default async function CoinsPage() {
           <section>
             <SectionHeader title="Buy coins" />
             <CoinCheckout
-              enabled={Boolean(getJaymoneyConfig())}
+              enabled={checkoutAvailable()}
               packs={coinPacks}
               payerName={user.name}
               pending={pending ? purchaseDetails(pending) : null}

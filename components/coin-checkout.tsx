@@ -28,15 +28,22 @@ export function CoinCheckout({
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pollError, setPollError] = useState<string | null>(null);
+  const [check, setCheck] = useState(0);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const pendingId = purchase?.status === "pending" ? purchase.id : null;
 
   useEffect(() => {
-    if (!enabled || !pendingId) return;
+    if (!pendingId) return;
 
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    let interval = 5_000;
+    let busy = false;
 
     async function poll() {
+      clearTimeout(timer);
+      if (document.hidden || busy) return;
+      busy = true;
       try {
         const res = await fetch(`/api/billing/purchases/${pendingId}`, {
           signal: controller.signal,
@@ -46,25 +53,53 @@ export function CoinCheckout({
         if (!res.ok || !data.purchase) throw new Error("Could not check Pix status. Retrying…");
         if (controller.signal.aborted) return;
 
+        interval = 5_000;
         setPollError(null);
         setPurchase(data.purchase);
         if (data.purchase.status !== "pending") {
+          setError(null);
           router.refresh();
           return;
         }
       } catch {
         if (controller.signal.aborted) return;
+        interval = Math.min(60_000, interval * 2);
         setPollError("Could not check Pix status. Retrying…");
+      } finally {
+        busy = false;
       }
-      timer = setTimeout(poll, 5_000);
+      timer = setTimeout(poll, interval);
     }
 
+    document.addEventListener("visibilitychange", poll);
     void poll();
     return () => {
+      document.removeEventListener("visibilitychange", poll);
       controller.abort();
       clearTimeout(timer);
     };
-  }, [enabled, pendingId, router]);
+  }, [check, pendingId, router]);
+
+  async function cancelPurchase() {
+    if (creating || !pendingId) return;
+    setCreating(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/billing/purchases/${pendingId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Pix-Action": "cancel" },
+      });
+      const data = (await res.json()) as PurchaseResponse;
+      if (!res.ok || !data.purchase) throw new Error(data.error ?? "Check the payment status and try again.");
+      setPurchase(data.purchase);
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not cancel the purchase.");
+    } finally {
+      setConfirmCancel(false);
+      setCreating(false);
+    }
+  }
 
   async function startPurchase(packId: string) {
     if (creating) return;
@@ -78,9 +113,15 @@ export function CoinCheckout({
       });
       const data = (await res.json()) as PurchaseResponse;
       if (!res.ok || !data.purchase) {
+        if (res.status === 409 && data.purchase) {
+          setSelected(null);
+          setPurchase(data.purchase);
+          setConfirmCancel(false);
+        }
         setError(data.error ?? "Could not start the Pix purchase.");
         return;
       }
+      setConfirmCancel(false);
       setSelected(null);
       setPurchase(data.purchase);
       router.refresh();
@@ -91,29 +132,50 @@ export function CoinCheckout({
     }
   }
 
-  if (!enabled) {
-    return <p className="rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">Coin purchases are currently unavailable.</p>;
+  if (!enabled && !pendingId && purchase?.status !== "paid") {
+    return <p className="rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">New purchases are paused until AI generation and Pix confirmation are available.</p>;
   }
 
   return (
     <div className="space-y-4">
       {purchase?.status === "pending" ? (
         <div className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-card sm:p-6">
-          <h3 className="text-lg font-semibold">{purchase.coins.toLocaleString()} coins via Pix</h3>
-          {purchase.brcode && purchase.amountExactCents !== null && purchase.expiresAt ? (
+          <h3 className="text-lg font-semibold">
+            {packs.find(pack => pack.id === purchase.packId)?.label} · {purchase.coins.toLocaleString()} coins via Pix
+          </h3>
+          {!enabled ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Payments are paused. If you already paid, we’ll keep checking for confirmation.
+            </p>
+          ) : purchase.brcode && purchase.amountExactCents !== null && purchase.expiresAt ? (
             <PixPayment purchase={purchase} />
           ) : (
             <>
               <p className="text-sm text-muted-foreground">Your Pix payment is being set up. If the code isn’t ready, retry setup to continue the same purchase.</p>
               <Button
                 variant="outline"
-                disabled={creating}
+                disabled={creating || !enabled}
                 onClick={() => void startPurchase(purchase.packId)}
               >
                 {creating ? "Setting up…" : "Retry Pix setup"}
               </Button>
             </>
           )}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" disabled={creating} onClick={() => setCheck(previous => previous + 1)}>
+              Check payment status
+            </Button>
+            {purchase.brcode && !confirmCancel ? (
+              <Button variant="ghost" disabled={creating} onClick={() => setConfirmCancel(true)}>Change pack</Button>
+            ) : null}
+          </div>
+          {confirmCancel ? (
+            <div className="space-y-2 text-sm">
+              <p>Cancel this Pix code only if you haven’t sent payment. Wait for confirmation if you already paid.</p>
+              <Button variant="outline" disabled={creating} onClick={() => setConfirmCancel(false)}>Resume checkout</Button>
+              <Button variant="ghost" disabled={creating} onClick={() => void cancelPurchase()}>Cancel unpaid Pix</Button>
+            </div>
+          ) : null}
           {pollError ? <p role="status" className="text-sm text-muted-foreground">{pollError}</p> : null}
         </div>
       ) : (
@@ -131,7 +193,7 @@ export function CoinCheckout({
                 key={pack.id}
                 type="button"
                 aria-pressed={selected?.id === pack.id}
-                disabled={creating}
+                disabled={creating || !enabled}
                 onClick={() => { setSelected(pack); setError(null); }}
                 className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-2xl border border-border bg-card p-4 text-left shadow-card transition-colors hover:border-primary/60 aria-pressed:border-primary aria-pressed:bg-accent sm:flex-col"
               >

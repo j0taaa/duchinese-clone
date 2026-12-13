@@ -12,7 +12,8 @@ import { StoryCover } from "@/components/story-cover";
 import { getGenerationOptions } from "@/lib/ai-quota";
 import { getServerSession } from "@/lib/session";
 import { getSharedSeriesAuthor } from "@/lib/series";
-import { getAccessibleSeriesBySlug, listReadStoryIdsForUser } from "@/lib/story-service";
+import { completedIds } from "@/lib/library";
+import { getAccessibleSeriesBySlug } from "@/lib/story-service";
 import { getViewCounts } from "@/lib/view-buffer";
 
 type SeriesPageProps = {
@@ -39,14 +40,9 @@ export async function generateMetadata({ params }: SeriesPageProps) {
 
 export default async function SeriesPage({ params }: SeriesPageProps) {
   const [{ slug }, session] = await Promise.all([params, getServerSession()]);
-  const [series, readStoryIds] = await Promise.all([
-    getAccessibleSeriesBySlug(slug, session?.user.id),
-    session ? listReadStoryIdsForUser(session.user.id) : Promise.resolve([]),
-  ]);
-
-  if (!series) {
-    notFound();
-  }
+  const series = await getAccessibleSeriesBySlug(slug, session?.user.id);
+  if (!series) notFound();
+  const readStoryIds = await completedIds(session?.user.id, series.stories.map(({ id }) => id));
 
   const readIds = new Set(readStoryIds);
   const episodeCount = series.stories.length;

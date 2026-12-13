@@ -3,6 +3,7 @@
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { MatchingLessons } from "@/components/vocabulary/word-actions";
 import { SectionHeader } from "@/components/page";
 import type { VocabularyCharacterEntry, VocabularyLevelGroup } from "@/lib/vocabulary";
 
@@ -114,6 +115,7 @@ export function VocabularyGroup({
           <>
             <p className="mt-2 text-primary">{selected.pinyin ?? "No pinyin"}</p>
             <p className="mt-3 wrap-break-word text-ink-soft">{selected.definition ?? "No definition available."}</p>
+            <div className="mt-3"><MatchingLessons key={selected.hanzi} term={selected.hanzi} /></div>
             {signedIn ? (
               <p className="mt-4 text-sm tabular-nums text-muted-foreground">
                 {selected.readCount.toLocaleString()} {selected.readCount === 1 ? "read" : "reads"}

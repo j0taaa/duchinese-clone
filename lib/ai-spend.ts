@@ -53,15 +53,19 @@ export function checkGenerationSpend(
   request: RequestEstimate,
   step: { purpose: "premise" | "lesson" | "revision"; firstAttempt: boolean },
 ) {
-  // A generation gets its first request and one initial lesson attempt even if
-  // it needs a premise first. Budget the retries, revisions and rerolls.
-  if (spend.attempts === 0 || (step.purpose === "lesson" && step.firstAttempt)) return;
-
   const reserve = step.purpose === "premise" ? spend.lessonReserveUsd : 0;
-  if (spend.spentUsd >= spend.limitUsd ||
-    spend.spentUsd + estimateRequestUsd(request) + reserve > spend.limitUsd + 1e-12) {
-    throw new AiSpendBudgetError();
+  const available = spend.limitUsd - spend.spentUsd - reserve;
+  if (!request.rates || available <= 0) throw new AiSpendBudgetError();
+  if (estimateRequestUsd(request) <= available + 1e-12) return request.maxCompletionTokens;
+
+  // The first required lesson can use a smaller output limit. Never start a paid
+  // request with an estimate above the remaining budget, including prompts.
+  if (step.purpose === "lesson" && step.firstAttempt && request.rates.completionUsdPerMillion > 0) {
+    const promptCost = request.promptTokens * request.rates.promptUsdPerMillion;
+    const affordable = Math.floor((available * 1_000_000 - promptCost) / request.rates.completionUsdPerMillion);
+    if (affordable >= 512) return affordable;
   }
+  throw new AiSpendBudgetError();
 }
 
 export function recordGenerationSpend(spend: GenerationSpend, usage: Usage, request: RequestEstimate) {

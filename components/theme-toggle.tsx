@@ -3,18 +3,14 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { THEME_STORAGE_KEY } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 type ThemePreference = "light" | "dark" | "system";
 
-const STORAGE_KEY = "hanzilane-theme";
-
-/** Runs before first paint (inlined in <head>) so the page never flashes the wrong theme. */
-export const themeInitScript = `(function(){try{var p=localStorage.getItem("${STORAGE_KEY}");var d=p==="dark"||((!p||p==="system")&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",d);}catch(e){}})();`;
-
 function readPreference(): ThemePreference {
   try {
-    const value = localStorage.getItem(STORAGE_KEY);
+    const value = localStorage.getItem(THEME_STORAGE_KEY);
     return value === "light" || value === "dark" ? value : "system";
   } catch {
     return "system";
@@ -61,7 +57,7 @@ export function ThemeToggle({ className }: { className?: string }) {
         const next = order[(order.indexOf(current) + 1) % order.length];
         setPreference(next);
         try {
-          localStorage.setItem(STORAGE_KEY, next);
+          localStorage.setItem(THEME_STORAGE_KEY, next);
         } catch {}
         applyPreference(next);
       }}

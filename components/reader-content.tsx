@@ -6,6 +6,8 @@ import { useState, useSyncExternalStore, type Dispatch, type ReactNode, type Set
 import { HskBadge } from "@/components/hsk-badge";
 import { ReaderTokenLine, type ReaderWord } from "@/components/reader-token-line";
 import { saveReaderPreference, useReaderPreferences } from "@/components/reader/preferences";
+import { FinishLesson, useReadingProgress } from "@/components/reader/progress";
+import { ReaderTools } from "@/components/reader/tools";
 import { WordDefinition, WordSheet } from "@/components/reader/word-definition";
 import { SlideStoryHorizontalPages } from "@/components/slide-story-horizontal-pages";
 import type { ReaderStory } from "@/lib/dictionary";
@@ -23,6 +25,8 @@ export type ReaderDisplayPreferences = {
 };
 
 export type ReaderContentProps = {
+  userId?: string;
+  completed?: boolean;
   story: ReaderStory;
   /** The infinite feed uses slides and may supply a shared toolbar and display settings. */
   variant?: "page" | "slide";
@@ -45,9 +49,9 @@ function isDesktopReader() {
 }
 
 function firstWord(story: ReaderStory) {
-  for (const { tokens } of story.tokenizedSections) {
-    const word = tokens.find((token) => token.interactive);
-    if (word) return word;
+  for (const [section, { tokens }] of story.tokenizedSections.entries()) {
+    const index = tokens.findIndex((token) => token.interactive);
+    if (index !== -1) return { token: tokens[index]!, position: `${section}:${index}` };
   }
   return null;
 }
@@ -57,6 +61,8 @@ export function ReaderContent(props: ReaderContentProps) {
 }
 
 function ReaderStoryContent({
+  userId,
+  completed,
   story,
   variant = "page",
   externalDisplayState,
@@ -79,7 +85,10 @@ function ReaderStoryContent({
   const isDesktop = useSyncExternalStore(subscribeToDesktopReader, isDesktopReader, () => false);
   const isSlide = variant === "slide";
   const activeWord = previewWord ?? selectedWord;
-  const studyWord = selectedWord?.token ?? firstWord(story);
+  const studyWord = selectedWord ?? firstWord(story);
+  const sheetWord = sheet === "study" ? studyWord : selectedWord;
+  const progressRef = useReadingProgress(story.id, Boolean(userId && (showCharacters || showPinyin || showEnglish)));
+  const finish = userId ? <FinishLesson storyId={story.id} completed={completed} /> : null;
   const handlers = {
     activeWord,
     selectedWord,
@@ -123,14 +132,15 @@ function ReaderStoryContent({
           }
         }}
         title={sheet === "study" ? "Word sheet" : "Word meaning"}
-        word={sheet === "study" ? studyWord : selectedWord?.token ?? null}
+        word={sheetWord?.token ?? null}
+        context={sheetWord ? { selected: sheetWord, storyId: story.id, userId } : undefined}
       />
     </>
   );
 
   if (isSlide && suppressToolbar) {
     return (
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div ref={progressRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
         {previewWord ? (
           <div className="pointer-events-none fixed inset-x-0 top-[calc(8.5rem+env(safe-area-inset-top))] z-40 hidden px-4 lg:block">
             <div aria-live="polite" className="mx-auto max-w-sm rounded-2xl border border-border bg-surface px-4 py-3 shadow-float">
@@ -145,13 +155,14 @@ function ReaderStoryContent({
           showCharacters={showCharacters}
           handlers={handlers}
         />
+        {finish}
         {panels}
       </div>
     );
   }
 
   return (
-    <div className={cn(
+    <div ref={progressRef} className={cn(
       "min-w-0",
       isSlide
         ? "flex min-h-0 flex-1 flex-col"
@@ -162,17 +173,26 @@ function ReaderStoryContent({
         isSlide && "min-h-0 flex-1 overflow-y-auto",
       )}>
         {heading ?? (isSlide ? <HskBadge level={story.hskLevel} /> : null)}
+        {!isSlide ? <ReaderTools story={story} /> : null}
+        <a href={`#after-text-${story.id}`} className="sr-only focus:not-sr-only focus:inline-flex focus:min-h-9 focus:items-center focus:text-primary">Skip lesson text</a>
         {showCharacters || showPinyin || showEnglish ? (
           <div className="space-y-6 sm:space-y-8">
             {story.tokenizedSections.map((section, index) => (
-              <section key={index} className="space-y-2 border-border/70 not-first:border-t not-first:pt-6 sm:not-first:pt-8">
-                <ReaderTokenLine
+              <section key={index} id={`section-${index + 1}`} data-reader-section={index} className="scroll-mt-24 space-y-2 border-border/70 not-first:border-t not-first:pt-6 sm:not-first:pt-8">
+                {localPreferences.plainText ? (
+                  <>
+                    {showCharacters ? <p lang="zh-Hans" className={cn("wrap-anywhere font-reading", localPreferences.largeText ? "text-4xl" : "text-2xl", localPreferences.extraSpacing ? "leading-loose" : "leading-relaxed")}>{section.hanzi}</p> : null}
+                    {showPinyin ? <p lang="zh-Latn-pinyin" className="wrap-anywhere leading-relaxed text-ink-soft">{section.pinyin}</p> : null}
+                  </>
+                ) : <ReaderTokenLine
+                  largeText={localPreferences.largeText}
+                  extraSpacing={localPreferences.extraSpacing}
                   tokens={section.tokens}
                   sectionIndex={index}
                   showPinyin={showPinyin}
                   showCharacters={showCharacters}
                   handlers={handlers}
-                />
+                />}
                 {showEnglish ? (
                   <p className="wrap-anywhere text-base leading-relaxed text-muted-foreground">{section.english}</p>
                 ) : null}
@@ -182,6 +202,7 @@ function ReaderStoryContent({
         ) : (
           <p className="text-sm text-muted-foreground">Turn on characters, pinyin, or English to read.</p>
         )}
+        <div id={`after-text-${story.id}`} tabIndex={-1}>{finish}</div>
         {footer}
       </article>
       {!isSlide ? (
@@ -202,7 +223,7 @@ function ReaderStoryContent({
             </div>
             <div aria-live="polite">
               {activeWord ? (
-                <WordDefinition word={activeWord.token} />
+                <WordDefinition word={activeWord.token} context={selectedWord === activeWord ? { selected: activeWord, storyId: story.id, userId } : undefined} />
               ) : (
                 <p className="text-sm leading-relaxed text-muted-foreground">Select a word to see its meaning.</p>
               )}
@@ -222,6 +243,7 @@ type WordSheetState = {
 };
 
 export function ReaderBottomToolbar({
+  userId,
   story,
   placement,
   showPinyin,
@@ -232,6 +254,7 @@ export function ReaderBottomToolbar({
   setShowCharacters,
   wordSheet,
 }: ReaderDisplayPreferences & {
+  userId?: string;
   story: ReaderStory;
   placement: "fixed" | "static";
   /** Compatibility with the shared Infinite feed toolbar. */
@@ -292,7 +315,8 @@ export function ReaderBottomToolbar({
           title="Word sheet"
           open={sheetState.open}
           onOpenChange={sheetState.onOpenChange}
-          word={fallbackWord}
+          word={fallbackWord?.token ?? null}
+          context={fallbackWord ? { selected: fallbackWord, storyId: story.id, userId } : undefined}
         />
       ) : null}
     </>

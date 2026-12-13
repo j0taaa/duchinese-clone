@@ -2,36 +2,28 @@
 
 import { ArrowRight, Search, SearchX } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState, useTransition, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 
 import { EmptyState, FilterPills, PageContainer, PageHeader, SectionHeader } from "@/components/page";
 import { SeriesCard } from "@/components/series-card";
 import { StoryCard } from "@/components/story-card";
 import { partitionStoriesIntoSeriesAndStandalone, type AppSeries } from "@/lib/series";
 import { type StorySummary, getHskLabel, hskLevelValues } from "@/lib/stories";
-import {
-  filterSeriesByQueryAndHsk,
-  filterStoriesByQueryAndHsk,
-} from "@/shared/content-utils";
-
 const filterOptions = ["all", ...hskLevelValues] as const;
-
-export function filterStoriesByLibraryControls(input: {
-  stories: StorySummary[];
-  filter: (typeof filterOptions)[number];
-  query: string;
-}) {
-  return filterStoriesByQueryAndHsk(input.stories, input.query, input.filter);
-}
 
 export function LibraryScreen({
   publicStories,
+  filters, next, resume,
   publicSeries,
   latestUserStories,
   readStoryIds,
   signedIn,
   storyViewCounts,
 }: {
+  filters: { q: string; level?: (typeof hskLevelValues)[number]; after: string };
+  next?: string;
+  resume: ReactNode;
   publicStories: StorySummary[];
   publicSeries: AppSeries<StorySummary>[];
   latestUserStories: StorySummary[];
@@ -39,41 +31,25 @@ export function LibraryScreen({
   signedIn: boolean;
   storyViewCounts?: Map<string, number>;
 }) {
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<(typeof filterOptions)[number]>("all");
-
-  const filteredStories = useMemo(() => {
-    return filterStoriesByLibraryControls({
-      stories: publicStories,
-      filter,
-      query,
-    });
-  }, [filter, publicStories, query]);
-
-  const { series: latestUserSeriesRaw, standalone: latestStandaloneRaw } = useMemo(
-    () => partitionStoriesIntoSeriesAndStandalone(latestUserStories),
-    [latestUserStories],
-  );
-
-  const filteredLatestUserSeries = useMemo(() => {
-    return filterSeriesByQueryAndHsk(latestUserSeriesRaw, query, filter);
-  }, [filter, latestUserSeriesRaw, query]);
-
-  const filteredLatestStandalone = useMemo(() => {
-    return filterStoriesByLibraryControls({
-      stories: latestStandaloneRaw,
-      filter,
-      query,
-    });
-  }, [filter, latestStandaloneRaw, query]);
-
-  const showLatestUserSection =
-    signedIn &&
-    (filteredLatestUserSeries.length > 0 || filteredLatestStandalone.length > 0);
-
-  const filteredSeries = useMemo(() => {
-    return filterSeriesByQueryAndHsk(publicSeries, query, filter);
-  }, [filter, publicSeries, query]);
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [query, setQuery] = useState(filters.q);
+  const filter = filters.level ?? "all";
+  function href(q: string, level: string, after?: string) {
+    const params = new URLSearchParams();
+    if (q.trim()) params.set("q", q.trim());
+    if (level !== "all") params.set("hsk", level);
+    if (after) params.set("after", after);
+    return params.size ? "/?" + params : "/";
+  }
+  function search(q: string, level: string) {
+    startTransition(() => router.push(href(q, level)));
+  }
+  const { series: filteredLatestUserSeries, standalone: filteredLatestStandalone } =
+    partitionStoriesIntoSeriesAndStandalone(latestUserStories);
+  const showLatestUserSection = signedIn && latestUserStories.length > 0;
+  const filteredStories = publicStories;
+  const filteredSeries = publicSeries;
 
   const starterStories = filteredStories.filter((story) => story.isSeeded);
   const communityStories = filteredStories.filter((story) => !story.isSeeded);
@@ -93,24 +69,33 @@ export function LibraryScreen({
         description="Graded stories with tap-to-define words, pinyin, and translations. Pick a level and start reading."
       />
 
+      {resume}
       <div className="sticky top-14 z-30 -mx-4 mb-8 border-b border-border/60 bg-background/85 px-4 py-3 backdrop-blur-xl sm:-mx-6 sm:px-6 md:top-16">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-          <label className="relative block lg:w-80">
+          <form role="search" aria-busy={pending} onSubmit={(event) => {
+            event.preventDefault();
+            search(query, filter);
+          }} className="relative flex gap-2">
+          <label className="relative block min-w-0 flex-1 lg:w-72">
             <span className="sr-only">Search the library</span>
             <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <input
-              type="search"
+              type="search" maxLength={120}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search stories…"
               className="h-10 w-full rounded-full border border-input bg-surface pl-10 pr-4 text-sm outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-ring focus:ring-4 focus:ring-ring/20"
             />
           </label>
+          <button type="submit" className="h-10 rounded-full border border-border bg-surface px-4 text-sm font-medium hover:bg-muted">
+            Search
+          </button>
+          </form>
           <FilterPills
             label="HSK level"
             options={filterPillOptions}
             value={filter}
-            onChange={setFilter}
+            onChange={(level) => search(query, level)}
           />
         </div>
       </div>
@@ -178,6 +163,13 @@ export function LibraryScreen({
           />
         ) : null}
 
+        {next || filters.after ? (
+          <nav className="flex justify-between gap-4 text-sm font-medium text-primary" aria-label="Library pages">
+            {filters.after ? <Link className="py-3" href={href(filters.q, filter)}>First page</Link> : null}
+            {next ? <Link className="ml-auto py-3" href={href(filters.q, filter, next)}>More lessons →</Link> : null}
+          </nav>
+        ) : null}
+
         {nothingMatches ? (
           <EmptyState
             icon={<SearchX />}
@@ -188,7 +180,7 @@ export function LibraryScreen({
                 type="button"
                 onClick={() => {
                   setQuery("");
-                  setFilter("all");
+                  search("", "all");
                 }}
                 className="text-sm font-medium text-primary hover:underline"
               >

@@ -8,14 +8,14 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Link, router } from "expo-router";
+import { Link, Redirect } from "expo-router";
 
 import { useMobileApp } from "@/lib/mobile-app-context";
 import { colors } from "@/lib/theme";
 
 export default function SignInScreen() {
-  const { signIn } = useMobileApp();
-  const [email, setEmail] = useState("lin@example.com");
+  const { signIn, isSignedIn } = useMobileApp();
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,7 +26,6 @@ export default function SignInScreen() {
 
     try {
       await signIn({ email, password });
-      router.replace("/my-library");
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Could not sign in.");
     } finally {
@@ -34,13 +33,15 @@ export default function SignInScreen() {
     }
   }
 
+  if (isSignedIn) return <Redirect href="/my-library" />;
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <View style={styles.hero}>
         <Text style={styles.eyebrow}>HanziLane</Text>
         <Text style={styles.title}>Sign in to keep your stories synced</Text>
         <Text style={styles.subtitle}>
-          Sign in with the same account system as the website so your reading history and generated stories stay aligned.
+          Use the same email and password as on the website.
         </Text>
       </View>
 

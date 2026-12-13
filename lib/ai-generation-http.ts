@@ -25,6 +25,7 @@ export function generationErrorResponse(error: unknown, fallback: string, extra 
   }
 
   const headers = new Headers();
+  if (error.status !== 429) headers.set("X-Generation-Status", "failed");
   if (error.resetAt) {
     headers.set("Retry-After", error.resetAt.toUTCString());
   }

@@ -8,7 +8,7 @@ function makeStory(input: {
   summary: string;
   hskLevel: AppStory["hskLevel"];
   type: AppStory["type"];
-  sections: AppStory["sections"];
+  sections: NonNullable<AppStory["sections"]>;
   authorName?: string | null;
   isSeeded?: boolean;
   isPublic?: boolean;

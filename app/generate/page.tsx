@@ -3,12 +3,12 @@ import { GenerateStudio } from "@/components/generate-studio";
 import { PageContainer, PageHeader } from "@/components/page";
 import { getGenerationOptions } from "@/lib/ai-quota";
 import { requireServerSession } from "@/lib/session";
-import { listGeneratedStoriesForUser } from "@/lib/story-service";
+import { recentGeneratedStories } from "@/lib/library";
 
 export default async function GeneratePage() {
   const session = await requireServerSession();
   const [recentStories, generationOptions] = await Promise.all([
-    listGeneratedStoriesForUser(session.user.id),
+    recentGeneratedStories(session.user.id),
     getGenerationOptions(session.user.id),
   ]);
 

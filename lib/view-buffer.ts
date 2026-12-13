@@ -1,3 +1,4 @@
+import { isDatabaseUnavailable } from "@/lib/db-availability";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { STORY_ACTIVITY_WINDOW_MS } from "@/lib/story-activity";
@@ -127,9 +128,13 @@ export async function getViewCount(storyId: string): Promise<number> {
 }
 
 export async function getViewCounts(storyIds: string[]): Promise<Map<string, number>> {
+  if (!storyIds.length) return new Map<string, number>();
   const records = await prisma.storyView.findMany({
     where: { storyId: { in: storyIds } },
     select: { storyId: true, viewCount: true },
+  }).catch((error) => {
+    if (!isDatabaseUnavailable(error)) throw error;
+    return [];
   });
 
   const persisted = new Map(records.map(({ storyId, viewCount }) => [storyId, viewCount]));

@@ -9,6 +9,7 @@ import { withAiGeneration } from "@/lib/ai-quota";
 import {
   appendGeneratedSeriesEpisode,
   getAccessibleSeriesBySlug,
+  getAccessibleStoryBySlug,
 } from "@/lib/story-service";
 import { mapHskLevelToStoryLevel, type AppStory } from "@/lib/stories";
 
@@ -53,7 +54,12 @@ export async function handleSeriesAppend(request: Request, slug: string, userId:
       throw new AiGenerationError(403, "Only the author of this series can add episodes.");
     }
 
-    return await withAiGeneration(userId, { tier: parsed.data.tier, action: "series" }, async (generation) => {
+    const story = await withAiGeneration(userId, {
+      tier: parsed.data.tier,
+      action: "series",
+      requestKey: request.headers.get("Idempotency-Key"),
+      input: { kind: "append", slug },
+    }, async (generation) => {
       // Refresh the context in case an earlier append finished before admission.
       const current = await getAccessibleSeriesBySlug(slug, userId);
       const stories = current?.stories ?? [];
@@ -85,7 +91,7 @@ export async function handleSeriesAppend(request: Request, slug: string, userId:
         priorEpisodesContext: buildPriorEpisodesContext(stories),
       });
 
-      const story = await appendGeneratedSeriesEpisode({
+      return appendGeneratedSeriesEpisode({
         userId,
         seriesGroupSlug: slug,
         seriesTitle,
@@ -95,20 +101,25 @@ export async function handleSeriesAppend(request: Request, slug: string, userId:
         type: anchor.type,
         hskLevel: anchor.hskLevel,
         level: mapHskLevelToStoryLevel(anchor.hskLevel),
-        visibility: anchor.visibility,
         lessonLength: length,
         generationRequestId: generation.id,
       });
+    }, async (savedSlug) => {
+      const saved = await getAccessibleStoryBySlug(savedSlug, userId);
+      if (!saved || saved.authorUserId !== userId || saved.seriesGroupSlug !== slug) {
+        throw new AiGenerationError(404, "Episode no longer available.");
+      }
+      return saved;
+    });
 
-      return NextResponse.json({
-        ok: true,
-        story: {
-          id: story.id,
-          slug: story.slug,
-          titleTranslation: story.titleTranslation,
-          episode: story.seriesEpisode,
-        },
-      });
+    return NextResponse.json({
+      ok: true,
+      story: {
+        id: story.id,
+        slug: story.slug,
+        titleTranslation: story.titleTranslation,
+        episode: story.seriesEpisode,
+      },
     });
   } catch (error) {
     return generationErrorResponse(error, "Failed to generate an episode. Please try again.");

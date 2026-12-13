@@ -1,6 +1,8 @@
 # HanziLane
 
-HanziLane is a graded Chinese reader with tap-to-define words, pinyin, translations, vocabulary tracking, and AI-generated lessons.
+HanziLane is a graded Chinese reader with tap-to-define words, pinyin, translations, vocabulary tracking, and optional AI-generated lessons. The twelve starter lessons cover HSK 1–6. [Mobile setup](mobile-app/README.md) covers the Expo client.
+
+The reader saves the last visible section for signed-in readers. Marking a lesson complete updates the library and Infinite feed. Save words with their sentence and pronunciation for spaced review. Listening uses available device voices. Download a public lesson from the web reader to keep a standalone HTML copy with definitions. This file remains on the device after sign-out. Keep it private if you share a device.
 
 ## Run locally
 
@@ -21,22 +23,31 @@ Set `BETTER_AUTH_SECRET` in `.env` to the generated value, then run `npm run dev
 | `BETTER_AUTH_URL` | Canonical auth origin. Use `http://localhost:3000` for local development and the public HTTPS origin in production. |
 | `NEXT_PUBLIC_APP_URL` | Public app origin. Set it to the same URL as `BETTER_AUTH_URL`. |
 | `OPENROUTER_API_KEY` | Optional server-side OpenRouter key for generating lessons. Leave it blank to run the reader without AI generation. |
-| `AI_USER_DAILY_GENERATIONS` | Generation requests per account per UTC day. Default `15`. |
-| `AI_GLOBAL_DAILY_GENERATIONS` | Generation requests across all accounts per UTC day. Default `150`. |
-| `AI_GENERATION_TIMEOUT_MS` | Deadline for the full AI pipeline in milliseconds. Default `120000`, maximum `300000`. |
+| `AI_USER_DAILY_GENERATIONS` | Free requests per account per UTC day. Default `5`. |
+| `AI_GLOBAL_DAILY_GENERATIONS` | Free requests across accounts per UTC day. Default `150`. |
+| `AI_PAID_GLOBAL_DAILY_GENERATIONS` | Shared daily limit across both paid tiers. Default `1000`. |
+| `AI_GENERATION_TIMEOUT_MS` | Deadline for the AI pipeline including retries. Default `120000`, maximum `300000`. |
+| `AI_COIN_BUDGET_USD` | Estimated OpenRouter spend allowed per coin. Default `0.012`. |
+| `AI_MODEL_FREE`, `AI_MODEL_STANDARD`, `AI_MODEL_PREMIUM` | Optional model overrides. Paid models need configured rates in [the tier table](lib/ai-tiers.ts). |
+| `JAYMONEY_API_KEY`, `JAYMONEY_WEBHOOK_SECRET` | Server-only Pix credentials. Checkout also requires configured AI generation. |
+| `JAYMONEY_PROJECT`, `JAYMONEY_API_URL` | Optional overrides for `duchinese-clone` and `https://money.jaypussy.site/v1`. |
 
-Each story, series, episode append, or infinite-feed AI fallback uses one slot once admitted, including failed generations. Topic selection, retries, and revisions share that slot. Each account can run one generation at a time. Daily limits reset at midnight UTC. Generation endpoints accept request bodies up to 8 KiB and custom topics up to 500 characters.
+## Generation and billing
+
+One admitted action uses one slot even if it fails. Topic selection, retries and revisions share the slot. Each account can run one generation at a time. Limits reset at midnight UTC. Generation endpoints accept bodies up to 8 KiB and topics up to 500 characters. Infinite searches existing lessons first. Generating a new private lesson requires an explicit request with `generate: true`.
+
+Send a fresh UUID in the `Idempotency-Key` header for each generation action. Paid requests require it. Retry an ambiguous result with the same key and unchanged input to recover the original result. A newly submitted paid action can incur another debit. A lesson below the required minimum fails validation and triggers the refund path. The budget limits estimated spend using configured token rates and output caps. Provider pricing or usage differences can affect actual costs.
+
+Configure JayMoney to deliver signed events to `/api/billing/jaymoney/webhook` on the public HTTPS origin. Verify callback delivery and generation in a sandbox before enabling purchases. The long-running Node server reconciles due payments and expired generation debits every minute. If a purchase stalls, check the original checkout, provider charge, project, mode and server logs. Restore connectivity and credentials and allow reconciliation to retry. Avoid issuing a second purchase or adjusting balances by hand. See [the recovery worker](lib/coin-recovery.ts).
 
 ## Run with Docker
 
-```bash
-docker compose up --build
-```
+Set a unique `BETTER_AUTH_SECRET` in `.env`, then run `docker compose up --build`. Development Compose binds Postgres 16 and HanziLane to loopback on ports 5432 and 3000. Its database credentials are local development defaults. It starts without external providers.
 
-Compose starts Postgres 16 on port 5432 and serves HanziLane at http://localhost:3000 with local development defaults.
+For production, terminate TLS at the reverse proxy and set both origin variables to the public HTTPS origin. The default container startup checks Postgres, deploys migrations and updates changed starter lessons. For separate migration and runtime roles, run `npx prisma migrate deploy` and `node --import tsx prisma/seed.ts` once with the migration role, then start `node server.js` with the runtime connection. Back up the database before migration. Docker checks `/api/health` for database readiness. Public starter lessons can still render during a database outage.
 
-For a production container, supply the variables above and terminate TLS at your reverse proxy. Forward requests to the container over HTTP on port 3000. Set `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` to the public HTTPS origin. The app checks for Postgres at startup, applies migrations, seeds the starter stories, and starts the standalone server. Docker checks readiness at `/api/health`, which pings Postgres.
+## Verification
 
-## CI
+[CI](.github/workflows/ci.yml) checks lint, generated Next.js types, TypeScript, unit tests, the production build, PostgreSQL 16 migrations, schema drift, seeding, integration tests and mobile checks. To run the database suite, set `TEST_DATABASE_URL` and `DATABASE_URL` to the same **disposable** PostgreSQL database. Run `npx prisma migrate deploy`, `npm run db:seed` and `npm run test:db`. Provider responses are simulated. Use `npm test` for the root unit suite and run `npm ci`, `npm run typecheck` and `npm test` inside `mobile-app` for the client.
 
-[GitHub Actions](.github/workflows/ci.yml) uses Node.js 22 and runs `npm ci`, `npm run lint`, `npx tsc --noEmit`, and `npm run build` on pull requests and pushes to `main`. Successful runs triggered by a push to `main` publish the Docker image to GitHub Container Registry.
+Passing pushes to `main` publish `ghcr.io/<owner>/<repository>/hanzilane:<full-commit-sha>`. The homelab release workflow builds the pinned source commit separately.

@@ -15,7 +15,15 @@ export type LessonLength = (typeof lessonLengths)[number];
 export type LessonVisibility = (typeof visibilities)[number];
 export type { HskLevel, StoryType };
 
-export type StorySection = SharedStorySection;
+export type ReaderToken = {
+  text: string;
+  pinyin: string | null;
+  definition: string | null;
+  interactive: boolean;
+};
+
+export type StorySection = SharedStorySection & { tokens?: ReaderToken[] };
+export type ReaderStory = AppStory & { sections: StorySection[] };
 
 export type AppStory = {
   id: string;
@@ -26,7 +34,7 @@ export type AppStory = {
   excerpt: string;
   hskLevel: HskLevel;
   type: StoryType;
-  sections: StorySection[];
+  sections?: StorySection[];
   createdAt: string;
   updatedAt: string;
   authorName: string | null;

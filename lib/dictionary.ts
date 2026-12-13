@@ -1,5 +1,7 @@
 import Hanzi, { type DefinitionEntry } from "hanzi";
 
+import { ensureDictionary, segmentText } from "@/lib/hanzi-segment";
+import { numberedPinyinToMarked, stripToneMarks } from "@/shared/pinyin";
 import type { AppStory } from "@/lib/stories";
 
 export type DictionaryToken = {
@@ -44,17 +46,9 @@ class LruCache<T> {
 export const MAX_DICTIONARY_WORD_LENGTH = 64;
 export const MAX_DICTIONARY_PINYIN_LENGTH = 256;
 
-let started = false;
 const wordLookupCache = new LruCache<DictionaryToken>(4096);
 const tokenizedSectionCache = new LruCache<DictionaryToken[]>(512);
 const readerStoryCache = new LruCache<ReaderStory>(128);
-
-function ensureDictionary() {
-  if (!started) {
-    Hanzi.start();
-    started = true;
-  }
-}
 
 function hasChinese(text: string) {
   return /[\u3400-\u9fff]/u.test(text);
@@ -73,24 +67,8 @@ function countChineseCharacters(text: string) {
   return Array.from(text).filter((char) => hasChinese(char)).length;
 }
 
-function normalizePinyinForMatch(pinyin: string | null) {
-  if (!pinyin) return "";
-
-  return numberedPinyinToMarked(pinyin)
-    ?.normalize("NFC")
-    .replace(/u:/gi, "ü")
-    .replace(/v/gi, (char) => (char === "V" ? "Ü" : "ü"))
-    .replace(/[^A-Za-z\u00fc\u00dc\u0101\u00e1\u01ce\u00e0\u0113\u00e9\u011b\u00e8\u012b\u00ed\u01d0\u00ec\u014d\u00f3\u01d2\u00f2\u016b\u00fa\u01d4\u00f9\u01d6\u01d8\u01da\u01dc\u01d5\u01d7\u01d9\u01db]+/g, " ")
-    .trim()
-    .toLowerCase() ?? "";
-}
-
-function normalizePinyinWithoutTone(pinyin: string | null) {
-  return normalizePinyinForMatch(pinyin)
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/ü/gi, "u")
-    .replace(/[^a-zA-Z]+/g, " ");
+function normalizePinyinForMatch(pinyin: string) {
+  return (numberedPinyinToMarked(pinyin) ?? "").toLowerCase().replace(/[^\p{Script=Latin}]+/gu, "");
 }
 
 function scoreEntry(entry: DefinitionEntry) {
@@ -125,129 +103,59 @@ function rankEntries(entries: DefinitionEntry[]) {
   });
 }
 
-function extractPinyinUnits(pinyin: string) {
-  return pinyin.match(/[A-Za-züÜ:]+/g) ?? [];
-}
-
-function pickBestEntry(
-  entries: DefinitionEntry[] | undefined,
-  expectedPinyin: string | null,
-) {
-  if (!entries?.length) {
-    return undefined;
-  }
-
-  if (!expectedPinyin) {
-    return rankEntries(entries)[0];
-  }
-
-  const normalizedExpected = normalizePinyinForMatch(expectedPinyin);
-  const normalizedExpectedWithoutTone = normalizePinyinWithoutTone(expectedPinyin);
-
-  const toneAwareMatches = entries.filter(
-    (entry) => normalizePinyinForMatch(entry.pinyin) === normalizedExpected,
-  );
-
-  if (toneAwareMatches.length) {
-    return rankEntries(toneAwareMatches)[0];
-  }
-
-  const toneAwarePrefixMatches = entries.filter((entry) =>
-    normalizePinyinForMatch(entry.pinyin).startsWith(normalizedExpected),
-  );
-
-  if (toneAwarePrefixMatches.length) {
-    return rankEntries(toneAwarePrefixMatches)[0];
-  }
-
-  const toneLessMatches = entries.filter(
-    (entry) =>
-      normalizePinyinWithoutTone(entry.pinyin) === normalizedExpectedWithoutTone,
-  );
-
-  if (toneLessMatches.length) {
-    return rankEntries(toneLessMatches)[0];
-  }
-
-  const toneLessPrefixMatches = entries.filter((entry) =>
-    normalizePinyinWithoutTone(entry.pinyin).startsWith(
-      normalizedExpectedWithoutTone,
-    ),
-  );
-
-  return rankEntries(toneLessPrefixMatches.length ? toneLessPrefixMatches : entries)[0];
-}
-
-function numberedSyllableToMarked(syllable: string) {
-  const match = syllable.match(/^([A-Za-züÜvV:]+)([1-5])$/);
-
-  if (!match) {
-    return syllable;
-  }
-
-  const [, rawBase, toneNumber] = match;
-  let base = rawBase;
-
-  if (toneNumber === "5") {
-    return base
-      .replace(/u:/gi, "ü")
-      .replace(/v/gi, (char) => (char === "V" ? "Ü" : "ü"));
-  }
-
-  base = base
-    .replace(/u:/gi, "ü")
-    .replace(/v/gi, (char) => (char === "V" ? "Ü" : "ü"));
-
-  const lower = base.toLowerCase();
-  let targetIndex = -1;
-
-  if (lower.includes("a")) {
-    targetIndex = lower.indexOf("a");
-  } else if (lower.includes("e")) {
-    targetIndex = lower.indexOf("e");
-  } else if (lower.includes("ou")) {
-    targetIndex = lower.indexOf("o");
-  } else {
-    for (let i = base.length - 1; i >= 0; i -= 1) {
-      if ("aeiouüAEIOUÜ".includes(base[i])) {
-        targetIndex = i;
-        break;
-      }
+export function alignPinyin(text: string, pinyin: string): string[] {
+  const characters = Array.from(text).filter(hasChinese);
+  const units = (pinyin.normalize("NFC").replace(/u:/gi, "ü").toLowerCase()
+    .match(/[\p{Script=Latin}]+[1-5]?/gu) ?? [])
+    .map((unit) => numberedPinyinToMarked(unit)!);
+  if (units.length === characters.length) return units;
+  // In a rhotic ending like huìr the suffix corresponds to 儿.
+  const expanded: string[] = [];
+  for (const unit of units) {
+    if (unit.length > 2 && unit.endsWith("r") && characters[expanded.length + 1] === "儿") {
+      expanded.push(unit.slice(0, -1), "r");
+    } else {
+      expanded.push(unit);
     }
   }
+  if (expanded.length === characters.length) return expanded;
 
-  if (targetIndex === -1) {
-    return base;
+  // Joined spellings like "yínháng" need character boundaries. Match against
+  // the possible readings of each character and discard partial alignments.
+  if (units.length > characters.length || !units.length) return [];
+  ensureDictionary();
+  const joined = units.join("");
+  const plain = stripToneMarks(joined);
+  type Match = { syllable: string; previous: Match | null };
+  let offsets = new Map<number, Match | null>([[0, null]]);
+  for (const character of characters) {
+    const readings = new Set((Hanzi.definitionLookup(character) ?? [])
+      .map((entry) => stripToneMarks(normalizePinyinForMatch(entry.pinyin))));
+    const next = new Map<number, Match>();
+    for (const [offset, previous] of offsets) {
+      for (const reading of readings) {
+        if (!reading || !plain.startsWith(reading, offset)) continue;
+        const end = offset + reading.length;
+        next.set(end, { syllable: joined.slice(offset, end), previous });
+      }
+    }
+    if (!next.size) return [];
+    offsets = next;
   }
-
-  const toneMap: Record<string, string[]> = {
-    a: ["a", "ā", "á", "ǎ", "à"],
-    e: ["e", "ē", "é", "ě", "è"],
-    i: ["i", "ī", "í", "ǐ", "ì"],
-    o: ["o", "ō", "ó", "ǒ", "ò"],
-    u: ["u", "ū", "ú", "ǔ", "ù"],
-    ü: ["ü", "ǖ", "ǘ", "ǚ", "ǜ"],
-    A: ["A", "Ā", "Á", "Ǎ", "À"],
-    E: ["E", "Ē", "É", "Ě", "È"],
-    I: ["I", "Ī", "Í", "Ǐ", "Ì"],
-    O: ["O", "Ō", "Ó", "Ǒ", "Ò"],
-    U: ["U", "Ū", "Ú", "Ǔ", "Ù"],
-    Ü: ["Ü", "Ǖ", "Ǘ", "Ǚ", "Ǜ"],
-  };
-
-  const vowel = base[targetIndex];
-  const replacement = toneMap[vowel]?.[Number(toneNumber)] ?? vowel;
-
-  return `${base.slice(0, targetIndex)}${replacement}${base.slice(targetIndex + 1)}`;
+  const result = [];
+  for (let match = offsets.get(joined.length); match; match = match.previous) result.push(match.syllable);
+  return result.reverse();
 }
 
-function numberedPinyinToMarked(pinyin: string | null) {
-  if (!pinyin) return null;
-  return pinyin
-    .trim()
-    .split(/\s+/)
-    .map((syllable) => numberedSyllableToMarked(syllable))
-    .join(" ");
+function pickBestEntry(entries: DefinitionEntry[] | undefined, expectedPinyin: string | null) {
+  if (!entries?.length) return undefined;
+  if (!expectedPinyin) return rankEntries(entries)[0];
+  const expected = normalizePinyinForMatch(expectedPinyin);
+  const exact = entries.filter((entry) => normalizePinyinForMatch(entry.pinyin) === expected);
+  if (exact.length) return rankEntries(exact)[0];
+  const plain = stripToneMarks(expected);
+  const matches = entries.filter((entry) => stripToneMarks(normalizePinyinForMatch(entry.pinyin)) === plain);
+  return rankEntries(matches.length ? matches : entries)[0];
 }
 
 export function lookupWord(word: string): DictionaryToken {
@@ -302,8 +210,7 @@ export function lookupWordWithPinyin(
 }
 
 export function tokenizeChineseText(text: string) {
-  ensureDictionary();
-  return Hanzi.segment(text).map((token) => lookupWord(token));
+  return segmentText(text).map((token) => lookupWord(token));
 }
 
 export function tokenizeChineseTextWithPinyin(text: string, pinyinText: string) {
@@ -314,12 +221,10 @@ export function tokenizeChineseTextWithPinyin(text: string, pinyinText: string) 
     return cachedTokens;
   }
 
-  ensureDictionary();
-
-  const pinyinUnits = extractPinyinUnits(pinyinText);
+  const pinyinUnits = alignPinyin(text, pinyinText);
   let pinyinIndex = 0;
 
-  const tokens = Hanzi.segment(text).map((token) => {
+  const tokens = segmentText(text).map((token) => {
     const syllableCount = countChineseCharacters(token);
 
     if (!syllableCount) {

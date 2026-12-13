@@ -37,6 +37,17 @@ const seedSeries: SeedSeries[] = [
   },
 ];
 
+export function seedSeriesFields(slug: string) {
+  const group = seedSeries.find((series) => series.storySlugs.includes(slug));
+  return {
+    seriesGroupSlug: group?.slug ?? null,
+    seriesEpisode: group ? group.storySlugs.indexOf(slug) + 1 : null,
+    seriesTitle: group?.title ?? null,
+    seriesTitleTranslation: group?.titleTranslation ?? null,
+    seriesSummary: group?.summary ?? null,
+  };
+}
+
 export function getSeedSeriesStorySlugs(slug: string) {
   return seedSeries.find((series) => series.slug === slug)?.storySlugs ?? [];
 }
@@ -120,7 +131,7 @@ export function hydrateSeries<TStory extends StorySummary>(stories: TStory[]) {
     })
     .filter((series): series is AppSeries<TStory> => Boolean(series));
 
-  const userSeries = buildUserSeriesFromStories(stories);
+  const userSeries = buildUserSeriesFromStories(stories.filter((story) => !story.isSeeded));
 
   return [...seedHydrated, ...userSeries];
 }

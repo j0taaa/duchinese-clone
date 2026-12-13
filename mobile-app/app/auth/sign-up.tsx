@@ -8,15 +8,15 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Link, router } from "expo-router";
+import { Link, Redirect } from "expo-router";
 
 import { useMobileApp } from "@/lib/mobile-app-context";
 import { colors } from "@/lib/theme";
 
 export default function SignUpScreen() {
-  const { signUp } = useMobileApp();
-  const [name, setName] = useState("Lin");
-  const [email, setEmail] = useState("lin@example.com");
+  const { signUp, isSignedIn } = useMobileApp();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +27,6 @@ export default function SignUpScreen() {
 
     try {
       await signUp({ name, email, password });
-      router.replace("/my-library");
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Could not create account.");
     } finally {
@@ -35,13 +34,15 @@ export default function SignUpScreen() {
     }
   }
 
+  if (isSignedIn) return <Redirect href="/my-library" />;
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <View style={styles.hero}>
         <Text style={styles.eyebrow}>HanziLane</Text>
         <Text style={styles.title}>Create an account and start your mobile story library</Text>
         <Text style={styles.subtitle}>
-          Create an account against the same auth backend as the website so generated content is available in both places.
+          Keep your reading progress and lessons in sync across devices.
         </Text>
       </View>
 

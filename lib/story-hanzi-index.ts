@@ -1,4 +1,4 @@
-import Hanzi from "hanzi";
+import { segmentText } from "@/lib/hanzi-segment";
 
 import { prisma } from "@/lib/prisma";
 import { visibleStoriesWhere } from "@/lib/story-visibility";
@@ -6,15 +6,6 @@ import { storySectionsSchema, type StorySection } from "@/lib/stories";
 import type { PrismaClient, Prisma } from "@/lib/generated/prisma/client";
 
 const MAX_TERM_LENGTH = 128;
-
-let hanziReady = false;
-
-function ensureHanziSegmenter() {
-  if (!hanziReady) {
-    Hanzi.start();
-    hanziReady = true;
-  }
-}
 
 const isHanScriptChar = (ch: string) => /^\p{Script=Han}$/u.test(ch);
 
@@ -30,37 +21,21 @@ export function extractIndexedTerms(input: {
   hanziText: string;
   sections: Pick<StorySection, "hanzi">[];
 }): string[] {
-  const blob = [
-    input.title,
-    input.hanziText,
-    ...input.sections.map((s) => s.hanzi),
-  ].join("\n");
-
+  // Generated lessons store the same body as both joined text and sections.
+  const lines = new Set([input.title, ...input.hanziText.split("\n"), ...input.sections.map(s => s.hanzi)]);
   const terms = new Set<string>();
-
-  for (const ch of blob) {
-    if (isHanScriptChar(ch)) {
-      terms.add(ch);
+  for (const line of lines) {
+    for (const ch of line) {
+      if (isHanScriptChar(ch)) terms.add(ch);
+    }
+    try {
+      for (const token of segmentText(line)) {
+        if (token.length >= 2 && token.length <= MAX_TERM_LENGTH && isHanOnlyToken(token)) terms.add(token);
+      }
+    } catch {
+      // If a line cannot be segmented, its individual characters are still indexed.
     }
   }
-
-  ensureHanziSegmenter();
-  try {
-    for (const token of Hanzi.segment(blob)) {
-      if (!isHanOnlyToken(token)) {
-        continue;
-      }
-      if ([...token].length > MAX_TERM_LENGTH) {
-        continue;
-      }
-      if (token.length >= 2) {
-        terms.add(token);
-      }
-    }
-  } catch {
-    // Segmenter can throw on unusual input; character pass still indexes Han codepoints.
-  }
-
   return [...terms];
 }
 

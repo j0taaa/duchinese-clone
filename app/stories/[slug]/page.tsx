@@ -4,12 +4,10 @@ import { AppHeader } from "@/components/app-header";
 import { ReaderActivity } from "@/components/reader-activity";
 import { ReaderLayout } from "@/components/reader-layout";
 import { buildReaderStory } from "@/lib/dictionary";
-import { getSeriesForStory } from "@/lib/series";
+import { readerRecommendations, completedIds } from "@/lib/library";
 import { getServerSession } from "@/lib/session";
 import {
   getAccessibleStoryBySlug,
-  listVisibleStorySummaries,
-  listReadStoryIdsForUser,
 } from "@/lib/story-service";
 
 type StoryPageProps = {
@@ -37,25 +35,19 @@ export async function generateMetadata({ params }: StoryPageProps) {
 export default async function StoryPage({ params }: StoryPageProps) {
   const { slug } = await params;
   const session = await getServerSession();
-  const [story, stories] = await Promise.all([
-    getAccessibleStoryBySlug(slug, session?.user.id),
-    listVisibleStorySummaries(session?.user.id),
-  ]);
+  const story = await getAccessibleStoryBySlug(slug, session?.user.id);
+  if (!story) notFound();
 
-  if (!story) {
-    notFound();
-  }
-  const series = getSeriesForStory(slug, stories);
-
-  const readStoryIds = session
-    ? await listReadStoryIdsForUser(session.user.id)
-    : [];
+  const { stories, series } = await readerRecommendations(story, session?.user.id);
+  const readStoryIds = await completedIds(session?.user.id,
+    [story, ...stories, ...(series?.stories ?? [])].map(({ id }) => id));
 
   return (
     <>
       <AppHeader active="library" mobileTabs={false} />
       <ReaderActivity storyId={story.id} signedIn={Boolean(session)} />
       <ReaderLayout
+        userId={session?.user.id}
         stories={stories}
         story={buildReaderStory(story)}
         series={series}

@@ -1,58 +1,102 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useState } from "react";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import * as Speech from "expo-speech";
 
 import { colors, radius } from "@/lib/theme";
-import type { StorySection } from "@/types/content";
+import type { ReaderToken, StorySection } from "@/types/content";
 
 export function ReaderSectionCard({
   section,
   showCharacters,
   showPinyin,
   showEnglish,
-  activeCharacter,
-  onPressCharacter,
 }: {
   section: StorySection;
   showCharacters: boolean;
   showPinyin: boolean;
   showEnglish: boolean;
-  activeCharacter?: string | null;
-  onPressCharacter?: (character: string) => void;
 }) {
+  const [selected, setSelected] = useState<ReaderToken | null>(null);
+  const [speaking, setSpeaking] = useState(false);
+  const [speechError, setSpeechError] = useState(false);
+
+  async function play(rate: number) {
+    setSpeechError(false);
+    try {
+      await Speech.stop();
+      Speech.speak(section.hanzi, {
+        language: "zh-CN",
+        rate,
+        onStart: () => setSpeaking(true),
+        onStopped: () => setSpeaking(false),
+        onDone: () => setSpeaking(false),
+        onError: () => {
+          setSpeaking(false);
+          setSpeechError(true);
+        },
+      });
+    } catch {
+      setSpeechError(true);
+    }
+  }
+
   return (
     <View style={styles.card}>
-      {showCharacters ? (
+      {showCharacters && section.tokens ? (
         <View style={styles.tokenWrap}>
-          {Array.from(section.hanzi).map((character, index) => {
-            const isChinese = /[\u3400-\u9fff]/u.test(character);
-
-            if (!isChinese) {
-              return (
-                <Text key={`${character}-${index}`} style={styles.hanzi}>
-                  {character}
-                </Text>
-              );
-            }
-
-            const active = activeCharacter === character;
-
-            return (
+          {section.tokens.map((token, index) =>
+            token.interactive ? (
               <Pressable
-                key={`${character}-${index}`}
-                onPress={() => onPressCharacter?.(character)}
-                style={[styles.token, active && styles.activeToken]}
+                key={index}
+                accessibilityRole="button"
+                accessibilityHint="Show pronunciation and meaning"
+                onPress={() => setSelected(token)}
+                style={styles.token}
               >
-                <Text style={[styles.hanzi, active && styles.activeHanzi]}>{character}</Text>
+                <Text style={styles.hanzi}>{token.text}</Text>
               </Pressable>
-            );
-          })}
+            ) : (
+              <Text key={index} style={styles.hanzi}>
+                {token.text}
+              </Text>
+            ),
+          )}
         </View>
-      ) : (
-        <View style={styles.hiddenCharacters}>
-          <Text style={styles.hiddenCharactersText}>Characters hidden</Text>
-        </View>
-      )}
+      ) : showCharacters ? (
+        <Text style={styles.hanzi}>{section.hanzi}</Text>
+      ) : null}
       {showPinyin ? <Text style={styles.pinyin}>{section.pinyin}</Text> : null}
       {showEnglish ? <Text style={styles.english}>{section.english}</Text> : null}
+      <View style={styles.controls}>
+        <Pressable accessibilityRole="button" onPress={() => void play(1)} hitSlop={6}>
+          <Text style={styles.action}>Listen</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={() => void play(0.7)} hitSlop={6}>
+          <Text style={styles.action}>Slow</Text>
+        </Pressable>
+        {speaking ? (
+          <Pressable accessibilityRole="button" onPress={() => void Speech.stop()} hitSlop={6}>
+            <Text style={styles.action}>Stop</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {speechError ? <Text style={styles.english}>Chinese speech is unavailable on this device.</Text> : null}
+      {selected ? (
+        <Modal transparent animationType="fade" onRequestClose={() => setSelected(null)}>
+          <View style={styles.overlay}>
+            <View style={styles.card}>
+              <ScrollView style={{ maxHeight: 300 }}>
+                <Text style={styles.hanzi}>{selected.text}</Text>
+                <Text style={styles.pinyin}>{selected.pinyin}</Text>
+                <Text style={styles.english}>{selected.definition ?? "No definition available."}</Text>
+              </ScrollView>
+              <Pressable accessibilityRole="button" onPress={() => setSelected(null)} hitSlop={6}>
+                <Text style={styles.action}>Close</Text>
+              </Pressable>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
     </View>
   );
 }
@@ -76,27 +120,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
     paddingVertical: 1,
   },
-  activeToken: {
-    backgroundColor: colors.accentSoft,
+  controls: {
+    flexDirection: "row",
+    gap: 22,
+    paddingVertical: 6,
+  },
+  action: {
+    color: "#923d30",
+    fontWeight: "700",
+  },
+  overlay: {
+    flex: 1,
+    justifyContent: "center",
+    backgroundColor: "rgba(0,0,0,0.35)",
+    padding: 24,
   },
   hanzi: {
     color: colors.text,
     fontSize: 24,
     lineHeight: 34,
-    fontWeight: "600",
-  },
-  activeHanzi: {
-    color: colors.accent,
-  },
-  hiddenCharacters: {
-    borderRadius: 16,
-    backgroundColor: colors.backgroundMuted,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  hiddenCharactersText: {
-    color: colors.textMuted,
-    fontSize: 13,
     fontWeight: "600",
   },
   pinyin: {

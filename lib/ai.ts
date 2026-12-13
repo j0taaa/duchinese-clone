@@ -1,26 +1,10 @@
-import { setTimeout } from "node:timers/promises";
 import { z } from "zod";
 
-import { AiGenerationError, aiGenerationTimeout } from "@/lib/ai-generation-error";
+import { AiGenerationError } from "@/lib/ai-generation-error";
+import { callOpenRouter, extractJson } from "@/lib/ai-provider";
 import type { AiGeneration } from "@/lib/ai-quota";
-import {
-  AiSpendBudgetError,
-  checkGenerationSpend,
-  OPENROUTER_COMPLETION_LIMITS,
-  recordGenerationSpend,
-} from "@/lib/ai-spend";
-import {
-  getModelCompletionLimit,
-  getModelControls,
-  getModelPlanningInstruction,
-  getModelTokenRates,
-} from "@/lib/ai-tiers";
-import {
-  getOpenRouterAppHeaders,
-  getOpenRouterChatUrl,
-  getOpenRouterIdeaModel,
-} from "@/lib/openrouter-config";
-import { prisma } from "@/lib/prisma";
+import { getModelPlanningInstruction } from "@/lib/ai-tiers";
+import { getOpenRouterIdeaModel } from "@/lib/openrouter-config";
 import {
   countCjkHanziInSections,
   getSeriesEpisodeLengthBriefWithMinimum,
@@ -63,14 +47,6 @@ const generatedSeriesSchema = z.object({
   seriesSummary: translatedText,
   episodes: z.array(generatedStorySchema).length(3),
 });
-
-type OpenRouterUsageSnapshot = {
-  promptTokens: number | null;
-  completionTokens: number | null;
-  totalTokens: number | null;
-  costCredits: number | null;
-  providerRequestId: string | null;
-};
 
 export type GeneratedSeriesEpisode = GeneratedStoryPayload & {
   excerpt: string;
@@ -150,23 +126,6 @@ function buildLessonFormatSystemClause(type: StoryType): string {
   return " The user-selected format is STORY: the Chinese text must be narrative prose, not primarily a dialogue transcript or diary entry.";
 }
 
-function extractJson(text: string) {
-  const fenced = text.match(/```json\s*([\s\S]*?)```/i);
-
-  if (fenced?.[1]) {
-    return fenced[1].trim();
-  }
-
-  const firstBrace = text.indexOf("{");
-  const lastBrace = text.lastIndexOf("}");
-
-  if (firstBrace >= 0 && lastBrace > firstBrace) {
-    return text.slice(firstBrace, lastBrace + 1);
-  }
-
-  return text;
-}
-
 function stringifyField(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
@@ -227,25 +186,6 @@ function formatFocusCharacters(characters: FocusCharacter[]) {
     .join(", ");
 }
 
-const providerUsageSchema = z.object({
-  prompt_tokens: z.int32().nonnegative().catch(-1),
-  completion_tokens: z.int32().nonnegative().catch(-1),
-  total_tokens: z.int32().nonnegative().catch(-1),
-  cost: z.number().nonnegative().lt(10_000_000_000).optional().catch(undefined),
-});
-
-function parseOpenRouterUsage(responseJson: unknown, providerRequestId: string | null): OpenRouterUsageSnapshot {
-  const payload = z.object({ usage: providerUsageSchema }).safeParse(responseJson);
-  const usage = payload.data?.usage;
-  return {
-    promptTokens: usage && usage.prompt_tokens >= 0 ? usage.prompt_tokens : null,
-    completionTokens: usage && usage.completion_tokens >= 0 ? usage.completion_tokens : null,
-    totalTokens: usage && usage.total_tokens >= 0 ? usage.total_tokens : null,
-    costCredits: usage?.cost ?? null,
-    providerRequestId,
-  };
-}
-
 /** Always appended so infinite + studio paths share the same rules (no random omission). */
 const POP_CULTURE_GUIDANCE_PREMISE = `
 - Familiar media or meme flavor is optional: add it only when it clearly fits the seeds and the scene you are proposing; if a plain everyday premise is stronger, skip pop culture entirely. Never make the core idea revolve around specific real celebrities or performers unless the seeds or scenario obviously call for that; prefer fictional or unnamed people.`;
@@ -262,185 +202,9 @@ function buildGradedLessonSystemPrompt(
 }
 
 const MAX_PAID_REVISIONS = 5;
-const MAX_PAID_TRANSPORT_RETRIES = 2;
-
-const openRouterErrorSchema = z.object({
-  code: z.number().optional().catch(undefined),
-  message: z.string().optional(),
-});
-
-const openRouterResponseSchema = z.object({
-  id: z.string().optional(),
-  model: z.string().optional(),
-  choices: z.unknown(),
-  error: openRouterErrorSchema.nullish(),
-});
-
-const openRouterChoicesSchema = z.array(z.object({
-  finish_reason: z.string().nullish(),
-  error: openRouterErrorSchema.nullish(),
-  message: z.object({
-    content: z.union([z.string(), z.array(z.object({ text: z.string().optional() }))]).nullish(),
-  }).nullish(),
-}));
-
-function hasCompleteJson(text: string) {
-  try {
-    JSON.parse(extractJson(text));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function checkDeadline(generation: AiGeneration) {
-  if (generation.signal.aborted) throw aiGenerationTimeout();
-}
-
-function modelUnavailable() {
-  return new AiGenerationError(502, "The AI provider could not complete the generation. Please try again.");
-}
 
 function invalidLesson() {
   return new AiGenerationError(502, "The AI provider returned an incomplete lesson. Please try again.");
-}
-
-async function callOpenRouter(
-  generation: AiGeneration,
-  options: {
-    model: string;
-    purpose: "premise" | "lesson" | "revision";
-    allowUnstructuredIdea?: boolean;
-    schemaName: string;
-    schema: z.ZodType;
-    completionKind: keyof typeof OPENROUTER_COMPLETION_LIMITS;
-    temperature: number;
-    messages: { role: "system" | "user"; content: string }[];
-  },
-): Promise<string> {
-  const { model, schemaName, schema, completionKind, temperature, messages } = options;
-  const isFree = generation.tier === "free";
-  const jsonSchema = z.toJSONSchema(schema, { target: "draft-7" });
-  delete jsonSchema.$schema;
-  let retries = 0;
-  let firstAttempt = true;
-
-  for (;;) {
-    checkDeadline(generation);
-    const maxTokens = getModelCompletionLimit(
-      model, generation.tier, completionKind, options.purpose === "lesson" && firstAttempt,
-    );
-    const structured = !options.allowUnstructuredIdea || !generation.modelsWithoutStructuredOutput.has(model);
-    const body = JSON.stringify({
-      model,
-      ...getModelControls(model, isFree, temperature),
-      max_tokens: maxTokens,
-      messages,
-      usage: { include: true },
-      ...(structured && {
-        provider: { require_parameters: true },
-        response_format: {
-          type: "json_schema",
-          json_schema: { name: schemaName, strict: true, schema: jsonSchema },
-        },
-      }),
-    });
-    // UTF-8 bytes plus framing give a conservative estimate across tokenizers.
-    const estimate = {
-      rates: getModelTokenRates(model),
-      promptTokens: Buffer.byteLength(body, "utf8") + 512,
-      maxCompletionTokens: maxTokens,
-    };
-    if (generation.spend) {
-      checkGenerationSpend(generation.spend, estimate, { purpose: options.purpose, firstAttempt });
-    }
-    firstAttempt = false;
-
-    const event = await prisma.aiUsageEvent.create({
-      data: { userId: generation.userId, generationRequestId: generation.id, model },
-      select: { id: true },
-    });
-
-    let status: number | undefined;
-    let raw: unknown;
-    try {
-      const response = await fetch(getOpenRouterChatUrl(), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${generation.apiKey}`,
-          ...getOpenRouterAppHeaders(),
-        },
-        body,
-        cache: "no-store",
-        redirect: "error",
-        signal: generation.signal,
-      });
-      status = response.status;
-      raw = await response.json();
-    } catch (error) {
-      checkDeadline(generation);
-      if (!(error instanceof SyntaxError) && !(error instanceof TypeError)) throw error;
-      // An interrupted response body is a network failure. A complete,
-      // non-JSON reply still uses the provider's HTTP status.
-      if (error instanceof TypeError && status === 200) status = undefined;
-    }
-
-    const parsed = openRouterResponseSchema.safeParse(raw);
-    const result = parsed.success ? parsed.data : undefined;
-    const usage = parseOpenRouterUsage(raw, result?.id ?? null);
-    if (generation.spend) {
-      const reportedRates = result?.model ? getModelTokenRates(result.model) : undefined;
-      recordGenerationSpend(generation.spend, usage, { ...estimate, rates: reportedRates ?? estimate.rates });
-    }
-    if (raw && typeof raw === "object") {
-      await prisma.aiUsageEvent.update({
-        where: { id: event.id },
-        data: { ...usage, model: result?.model ?? model },
-      });
-    }
-
-    checkDeadline(generation);
-    const choices = openRouterChoicesSchema.safeParse(result?.choices);
-    const choice = choices.data?.[0];
-    const providerError = result?.error ?? choice?.error;
-    const failedCompletion = choice?.finish_reason === "error";
-    const errorStatus = status === 200 ? (providerError?.code ?? (failedCompletion ? 502 : undefined)) : status;
-    const errorMessage = providerError?.message ?? "";
-    if (options.allowUnstructuredIdea && structured && (errorStatus === 400 || errorStatus === 404 || errorStatus === 422) &&
-        /response[ _-]?format|json[ _-]?schema|structured[ _-]?outputs?|no endpoints .*requested parameters/i.test(errorMessage)) {
-      generation.modelsWithoutStructuredOutput.add(model);
-      continue;
-    }
-
-    const content = choice?.message?.content;
-    const text = typeof content === "string" ? content : content?.map((part) => part.text ?? "").join("") ?? "";
-    const truncated = status === 200 && !providerError &&
-      choice?.finish_reason === "length" && !hasCompleteJson(text);
-
-    const retryable = truncated || status === undefined || errorStatus === 429 ||
-      (errorStatus !== undefined && errorStatus >= 500 && errorStatus < 600);
-    const hasRetry = isFree
-      ? generation.freeTransportRetriesRemaining > 0
-      : retries < MAX_PAID_TRANSPORT_RETRIES;
-    if (retryable && hasRetry) {
-      if (isFree) generation.freeTransportRetriesRemaining -= 1;
-      const delay = Math.min(250 * 2 ** retries, 1_000);
-      retries += 1;
-      try {
-        await setTimeout(delay, undefined, { signal: generation.signal });
-      } catch (error) {
-        checkDeadline(generation);
-        throw error;
-      }
-      continue;
-    }
-    if (truncated) {
-      throw new AiGenerationError(502, "The AI provider reached its output token limit before returning a complete response. Please try again.");
-    }
-    if (status !== 200 || providerError || failedCompletion) throw modelUnavailable();
-    return text;
-  }
 }
 
 async function fetchLessonPayload<T>(
@@ -497,42 +261,24 @@ function fetchSingleSeriesPayloadFromModel(
   return fetchLessonPayload(generation, userContent, type, "series", generatedSeriesSchema, normalizeSeriesJsonForSchema, "lesson");
 }
 
-async function reviseLessonToMeetMinCjk(generation: AiGeneration, input: {
+async function reviseLesson(generation: AiGeneration, input: {
   payload: GeneratedStoryPayload;
   minCjk: number;
-  actualCjk: number;
   hskLevel: HskLevel;
   type: StoryType;
   framingLines: string;
+  required: string[];
 }) {
-  const deficit = input.minCjk - input.actualCjk;
-  const serialized = JSON.stringify(
-    {
-      title: input.payload.title,
-      titleTranslation: input.payload.titleTranslation,
-      summary: input.payload.summary,
-      sections: input.payload.sections,
-    },
-    null,
-    0,
-  );
-
-  const userContent = `Your previous Chinese lesson JSON was too short.
-
-We count ONLY Chinese characters (CJK unified: U+4E00–U+9FFF and extension A) inside every section's "hanzi" string — ignore punctuation, Latin letters, digits, and whitespace. Your lesson had about ${input.actualCjk} such characters; the HARD MINIMUM is ${input.minCjk}. Add at least ${deficit} more Chinese characters across the hanzi text (new or longer sections).
-
-Framing:
+  const userContent = `Revise the following Chinese lesson for HSK ${input.hskLevel}.
 ${input.framingLines}
-
-HSK ${input.hskLevel}.
-
 ${getLessonFormatRequirements(input.type)}
+Return a complete replacement JSON object with title, titleTranslation, summary and sections.
+Use at least ${input.minCjk} Chinese characters across section hanzi fields, excluding punctuation and spaces.
+${input.required.length ? "Include all of these characters in the section text: " + input.required.join("、") : ""}
+Keep the same premise, titles and format. Align pinyin and English with each section.${POP_CULTURE_GUIDANCE_LESSON}
 
-Return a COMPLETE replacement JSON object with keys "title", "titleTranslation", "summary", "sections". Keep the same premise and titles when possible, but you must expand so total CJK count in all "hanzi" fields is >= ${input.minCjk}. When expanding, you MUST keep the mandatory format above (e.g. dialogue stays dialogue; do not convert to narrative to add words). Each section needs accurate pinyin and English aligned with the Chinese.${POP_CULTURE_GUIDANCE_LESSON}
-
-Previous JSON (expand this; do not return a shorter lesson):
-${serialized}`;
-
+Previous JSON:
+${JSON.stringify(input.payload)}`;
   return fetchSingleLessonPayloadFromModel(generation, userContent, input.type, "revision");
 }
 
@@ -542,51 +288,22 @@ async function ensureLessonMeetsMinCjk(generation: AiGeneration, input: {
   hskLevel: HskLevel;
   type: StoryType;
   framingLines: string;
+  required?: string[];
 }) {
+  const required = input.required ?? [];
   let payload = input.payload;
-  let count = countCjkHanziInSections(payload.sections);
-  let best = payload;
-  let bestCount = count;
   const maxRevisions = generation.tier === "free" ? 1 : MAX_PAID_REVISIONS;
-  let lastCount = -1;
-  let sameCountStreak = 0;
+  for (let attempt = 0; ; attempt++) {
+    const text = payload.sections.map(section => section.hanzi).join("");
+    if (countCjkHanziInSections(payload.sections) >= input.minCjk &&
+        required.every((hanzi) => text.includes(hanzi))) return payload;
 
-  for (let attempt = 0; attempt < maxRevisions && count < input.minCjk; attempt += 1) {
-    if (count === lastCount) {
-      sameCountStreak += 1;
-      if (sameCountStreak >= 2) {
-        break;
-      }
-    } else {
-      sameCountStreak = 0;
-    }
-    lastCount = count;
-
-    try {
-      payload = await reviseLessonToMeetMinCjk(generation, {
-        payload,
-        minCjk: input.minCjk,
-        actualCjk: count,
-        hskLevel: input.hskLevel,
-        type: input.type,
-        framingLines: input.framingLines,
-      });
-    } catch (error) {
-      if (error instanceof AiSpendBudgetError && bestCount > 0) return best;
-      throw error;
-    }
-    count = countCjkHanziInSections(payload.sections);
-    if (count > bestCount) {
-      best = payload;
-      bestCount = count;
-    }
+    // A partial result must never commit a debit. The caller refunds all failures.
+    if (attempt >= maxRevisions) throw invalidLesson();
+    const revised = await reviseLesson(generation, { ...input, payload, required });
+    if (JSON.stringify(revised.sections) === JSON.stringify(payload.sections)) throw invalidLesson();
+    payload = revised;
   }
-
-  if (count < input.minCjk) {
-    if (generation.spend && generation.spend.spentUsd >= generation.spend.limitUsd && bestCount > 0) return best;
-    throw invalidLesson();
-  }
-  return payload;
 }
 
 async function ensureSeriesEpisodesMeetMinCjk(generation: AiGeneration, input: {
@@ -595,13 +312,21 @@ async function ensureSeriesEpisodesMeetMinCjk(generation: AiGeneration, input: {
   hskLevel: HskLevel;
   type: StoryType;
   seriesTitleTranslation: string;
+  required: string[];
 }) {
   const out: GeneratedStoryPayload[] = [];
 
   for (let ei = 0; ei < input.episodes.length; ei += 1) {
     const ep = input.episodes[ei]!;
     const framingLines = `This is episode ${ei + 1} of ${input.episodes.length} in the series "${input.seriesTitleTranslation}". Mandatory text format for the whole series: ${input.type}. It should read well on its own and fit the three-episode arc (intro → develop → close).`;
+    // Preserve a target in the first episode containing it. Assign any missing
+    // targets to the final episode so the whole series passes before saving.
+    const past = out.flatMap((episode) => episode.sections.map(section => section.hanzi)).join("");
+    const current = ep.sections.map(section => section.hanzi).join("");
+    const required = input.required.filter(hanzi =>
+      !past.includes(hanzi) && (ei === input.episodes.length - 1 || current.includes(hanzi)));
     const ensured = await ensureLessonMeetsMinCjk(generation, {
+      required,
       payload: ep,
       minCjk: input.minCjkPerEpisode,
       hskLevel: input.hskLevel,
@@ -744,6 +469,7 @@ ${focusCharactersBrief}
   const framingLines = `Topic: ${input.topic}. Keep the same text format (${input.type}) when expanding.`;
   const ensured = await ensureLessonMeetsMinCjk(generation, {
     payload: first,
+    required: input.focusCharacters?.map(entry => entry.hanzi),
     minCjk,
     hskLevel: input.hskLevel,
     type: input.type,
@@ -830,6 +556,7 @@ Return JSON with this exact shape:
     hskLevel: input.hskLevel,
     type: input.type,
     seriesTitleTranslation: first.seriesTitleTranslation,
+    required: input.focusCharacters?.map(entry => entry.hanzi) ?? [],
   });
 
   return { ...first, episodes: episodes.map(mapEpisodeToGenerated) };

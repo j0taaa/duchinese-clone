@@ -1,4 +1,4 @@
-const CACHE_NAME = "hanzilane-static-v3";
+const CACHE_NAME = "hanzilane-static-v4";
 const OFFLINE_PAGE = "/offline";
 const STATIC_ASSETS = [
   "/manifest.webmanifest",

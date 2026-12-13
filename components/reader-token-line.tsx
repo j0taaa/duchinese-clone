@@ -17,6 +17,8 @@ export function ReaderTokenLine({
   tokens,
   sectionIndex,
   tokenStart = 0,
+  largeText = false,
+  extraSpacing = false,
   showPinyin,
   showCharacters,
   handlers,
@@ -24,6 +26,8 @@ export function ReaderTokenLine({
   tokens: DictionaryToken[];
   sectionIndex: number;
   tokenStart?: number;
+  largeText?: boolean;
+  extraSpacing?: boolean;
   showPinyin: boolean;
   showCharacters: boolean;
   handlers: ReaderTokenHandlers;
@@ -31,7 +35,7 @@ export function ReaderTokenLine({
   if (!showPinyin && !showCharacters) return null;
 
   return (
-    <p lang="zh-Hans" className="font-reading text-2xl leading-loose sm:text-3xl">
+    <p lang="zh-Hans" className={cn("font-reading", largeText ? "text-4xl sm:text-5xl" : "text-2xl sm:text-3xl", extraSpacing ? "leading-[2.6]" : "leading-loose")}>
       {tokens.map((token, index) => {
         const pinyin = showPinyin ? token.pinyin : null;
         if (!showCharacters && !pinyin) return null;
@@ -39,7 +43,7 @@ export function ReaderTokenLine({
         const text = pinyin && showCharacters ? (
           <ruby>
             {token.text}
-            <rt lang="zh-Latn-pinyin" className="font-sans text-xs leading-tight text-muted-foreground sm:text-sm">{pinyin}</rt>
+            <rt lang="zh-Latn-pinyin" className={cn("font-sans leading-tight text-muted-foreground", largeText ? "text-base" : "text-xs sm:text-sm")}>{pinyin}</rt>
           </ruby>
         ) : showCharacters ? token.text : (
           <span lang="zh-Latn-pinyin" className="font-sans text-base leading-normal sm:text-lg">{pinyin}</span>

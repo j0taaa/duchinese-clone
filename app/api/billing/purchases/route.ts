@@ -19,6 +19,12 @@ export async function POST(request: Request) {
     }
 
     const purchase = await createCoinPurchase(session.user.id, body.data);
+    if (purchase.status === "pending" && (purchase.packId !== body.data.packId || purchase.payerName !== body.data.payerName)) {
+      return billingResponse({
+        purchase: purchaseDetails(purchase),
+        error: "A different Pix checkout is open. Resume the original purchase or cancel it before changing packs.",
+      }, 409);
+    }
     return billingResponse({ purchase: purchaseDetails(purchase) });
   } catch (error) {
     if (error instanceof SyntaxError) return billingResponse({ error: "Invalid JSON request." }, 400);

@@ -29,7 +29,7 @@ export async function buildStoryTopicViaWordBankAndLlm(
       const out = await generateStoryIdeaWithModel(generation, { hskLevel, seedWords: words });
       if (out.status === "idea") return out.text;
     } catch (error) {
-      if (error instanceof AiSpendBudgetError && round > 0) break;
+      if (error instanceof AiSpendBudgetError) break;
       throw error;
     }
 

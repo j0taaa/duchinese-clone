@@ -8,6 +8,8 @@
     "build": "next build && node scripts/copy-standalone-assets.mjs",
     "start": "node --env-file-if-exists=.env .next/standalone/server.js",
     "lint": "eslint",
+    "test": "node --import tsx --test --test-concurrency=1 scripts/test-ai-spend.ts scripts/test-reader.ts scripts/test-mobile.ts scripts/test-outage.ts",
+    "test:db": "node --conditions=react-server --import tsx --test --test-concurrency=1 scripts/test-billing-integration.ts scripts/test-catalog-integration.ts scripts/test-reading-progress.ts && node --import tsx --test scripts/test-mobile-integration.ts",
     "postinstall": "prisma generate",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",

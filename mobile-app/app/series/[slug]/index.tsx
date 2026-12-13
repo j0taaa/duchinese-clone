@@ -19,6 +19,7 @@ export default function SeriesScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const {
     allSeries,
+    generationAvailable,
     appendSeriesEpisode,
     isSignedIn,
     readStoryIds,
@@ -41,7 +42,7 @@ export default function SeriesScreen() {
 
   const readCount = currentSeries.stories.filter((story) => readStoryIds.includes(story.id)).length;
   const canAppend =
-    isSignedIn &&
+    generationAvailable && isSignedIn &&
     Boolean(session?.id) &&
     Boolean(currentSeries.ownerUserId) &&
     currentSeries.ownerUserId === session?.id &&

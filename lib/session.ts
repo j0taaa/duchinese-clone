@@ -1,3 +1,5 @@
+import { cache } from "react";
+import { isDatabaseUnavailable } from "@/lib/db-availability";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -35,9 +37,14 @@ async function getCookieSession(requestHeaders: Headers) {
   return result ? { ...result.session, user: result.user } : null;
 }
 
-export async function getServerSession() {
-  return getCookieSession(await headers());
-}
+export const getServerSession = cache(async () => {
+  try {
+    return await getCookieSession(await headers());
+  } catch (error) {
+    if (isDatabaseUnavailable(error)) return null;
+    throw error;
+  }
+});
 
 export async function getRequestSession(request: Request) {
   const authorization = request.headers.get("authorization");

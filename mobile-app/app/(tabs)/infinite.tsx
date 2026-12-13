@@ -1,77 +1,69 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 
 import { EmptyState } from "@/components/EmptyState";
 import { Pill } from "@/components/Pill";
-import { ReaderSectionCard } from "@/components/ReaderSectionCard";
+import { ReadingList } from "@/components/ReadingList";
 import { mobileApi } from "@/lib/api";
 import { getHskLabel } from "@/lib/content";
 import { useMobileApp } from "@/lib/mobile-app-context";
 import { colors } from "@/lib/theme";
-import { hskLevels, type AppStory, type HskLevel } from "@/types/content";
+import { hskLevels, type ReaderStory, type HskLevel } from "@/types/content";
 
 export default function InfiniteScreen() {
-  const { markRead, recordView, refreshBootstrap, sessionToken } = useMobileApp();
-  const [hskLevel, setHskLevel] = useState<HskLevel>("2");
-  const [story, setStory] = useState<AppStory | null>(null);
+  const [level, setLevel] = useState<HskLevel>("2");
+  return <LevelStream key={level} hskLevel={level} setHskLevel={setLevel} />;
+}
+
+function LevelStream({
+  hskLevel,
+  setHskLevel,
+}: {
+  hskLevel: HskLevel;
+  setHskLevel: (level: HskLevel) => void;
+}) {
+  const { refreshBootstrap, sessionToken, generationAvailable } = useMobileApp();
+  const [story, setStory] = useState<ReaderStory | null>(null);
   const [mode, setMode] = useState<"vocab" | "random" | "generated" | null>(null);
   const [targetHanzi, setTargetHanzi] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const seen = useRef<string[]>([]);
+  const [action, setAction] = useState({ generate: false });
 
-  async function loadNextStory(level: HskLevel) {
+  useEffect(() => {
+    const controller = new AbortController();
     setIsLoading(true);
     setError(null);
+    void mobileApi
+      .fetchInfiniteNext(sessionToken, hskLevel, seen.current, controller.signal, action.generate)
+      .then((response) => {
+        if (controller.signal.aborted) return;
+        setStory(response.story);
+        setMode(response.mode);
+        setTargetHanzi(response.targetHanzi ?? null);
+        seen.current = [...seen.current, response.story.id].slice(-40);
+        if (response.mode === "generated") void refreshBootstrap();
+      })
+      .catch((cause) => {
+        if (controller.signal.aborted) return;
+        setStory(null);
+        setError(cause instanceof Error ? cause.message : "Could not load the next lesson.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoading(false);
+      });
+    return () => controller.abort();
+  }, [action, hskLevel, sessionToken, refreshBootstrap]);
 
-    try {
-      const response = await mobileApi.fetchInfiniteNext(sessionToken, level);
-      setStory(response.story);
-      setMode(response.mode);
-      setTargetHanzi(response.targetHanzi ?? null);
-
-      if (response.mode === "generated") {
-        await refreshBootstrap();
-      }
-    } catch (loadError) {
-      setStory(null);
-      setMode(null);
-      setTargetHanzi(null);
-      setError(loadError instanceof Error ? loadError.message : "Could not load the next lesson.");
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    void loadNextStory(hskLevel);
-  }, [hskLevel, sessionToken]);
-
-  const recordedStoryId = useRef<string | null>(null);
-  const storyId = story?.id ?? null;
-
-  useEffect(() => {
-    if (!storyId || recordedStoryId.current === storyId) return;
-    recordedStoryId.current = storyId;
-    void markRead(storyId);
-    void recordView(storyId);
-  }, [markRead, recordView, storyId]);
-
-  return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+  const next = (generate = false) => setAction({ generate });
+  const header = (
+    <>
       <View style={styles.hero}>
         <Text style={styles.eyebrow}>Infinite</Text>
-        <Text style={styles.title}>Swipe-free practice stream</Text>
-        <Text style={styles.subtitle}>
-          This stream asks the website backend for the next lesson instead of rotating through local mock data.
-        </Text>
+        <Text style={styles.title}>Find your next lesson</Text>
+        <Text style={styles.subtitle}>Practice vocabulary with unread stories from the library.</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pills}>
           {hskLevels.map((level) => (
             <Pill
@@ -90,10 +82,17 @@ export default function InfiniteScreen() {
           <Text style={styles.loadingText}>Loading the next lesson...</Text>
         </View>
       ) : error ? (
-        <EmptyState
-          title="Could not load the stream"
-          message={error}
-        />
+        <>
+          <EmptyState title="Could not load a lesson" message={error} />
+          <Pressable style={styles.secondaryButton} onPress={() => next()}>
+            <Text style={styles.secondaryButtonText}>Try the library again</Text>
+          </Pressable>
+          {sessionToken && generationAvailable ? (
+            <Pressable style={styles.primaryButton} onPress={() => next(true)}>
+              <Text style={styles.primaryButtonText}>Generate a private lesson · 1 free request</Text>
+            </Pressable>
+          ) : null}
+        </>
       ) : !story ? (
         <EmptyState
           title="No lessons for this level"
@@ -111,41 +110,39 @@ export default function InfiniteScreen() {
             <Text style={styles.storySummary}>{story.summary}</Text>
             {targetHanzi ? <Text style={styles.targetChip}>Focus character: {targetHanzi}</Text> : null}
           </View>
+        </>
+      )}
+    </>
+  );
 
-          <View style={styles.stack}>
-            {story.sections.slice(0, 2).map((section, sectionIndex) => (
-              <ReaderSectionCard
-                key={`${story.id}-${sectionIndex}`}
-                section={section}
-                showCharacters
-                showPinyin
-                showEnglish
-              />
-            ))}
-          </View>
-
+  const current = !isLoading && !error ? story : null;
+  return (
+    <ReadingList
+      key={current?.id ?? "empty"}
+      storyId={current?.id}
+      sections={current?.sections.slice(0, 2) ?? []}
+      header={header}
+      footer={
+        current ? (
           <View style={styles.buttonRow}>
             <Pressable
               onPress={() =>
                 router.push({
                   pathname: "/stories/[slug]",
-                  params: { slug: story.slug },
+                  params: { slug: current.slug },
                 })
               }
               style={[styles.primaryButton, styles.flexButton]}
             >
               <Text style={styles.primaryButtonText}>Open full reader</Text>
             </Pressable>
-            <Pressable
-              onPress={() => void loadNextStory(hskLevel)}
-              style={[styles.secondaryButton, styles.flexButton]}
-            >
+            <Pressable onPress={() => next()} style={[styles.secondaryButton, styles.flexButton]}>
               <Text style={styles.secondaryButtonText}>Next lesson</Text>
             </Pressable>
           </View>
-        </>
-      )}
-    </ScrollView>
+        ) : undefined
+      }
+    />
   );
 }
 

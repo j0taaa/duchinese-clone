@@ -7,10 +7,11 @@ import { withAiGeneration } from "@/lib/ai-quota";
 import { buildStoryTopicViaWordBankAndLlm } from "@/lib/story-topic-pipeline";
 import { lookupWord } from "@/lib/dictionary";
 import { type HskLevel, mapHskLevelToStoryLevel, type AppStory } from "@/lib/stories";
-import { slugify } from "@/shared/content-utils";
+import { newStorySlug } from "@/lib/story-slug";
 import {
   createGeneratedStory,
-  findRandomUnreadPublicStory,
+  findFeedLesson,
+  getAccessibleStoryBySlug,
   rankVocabularyByStaleness,
   getVocabularyReadStatsForUser,
 } from "@/lib/story-service";
@@ -29,57 +30,11 @@ function shuffleInPlace<T>(items: T[]) {
 
 export type InfiniteFeedMode = "vocab" | "random" | "generated";
 
-export type InfiniteFeedNextResult =
-  | {
-      ok: true;
-      mode: InfiniteFeedMode;
-      story: AppStory;
-      targetHanzi?: string;
-    }
-  | {
-      ok: false;
-      error: string;
-      code: "NO_STORIES" | "GENERATION_FAILED" | "INVALID_HSK";
-      status?: number;
-      resetAt?: Date;
-      neededCoins?: number;
-    };
-
-async function tryVocabMatchedStory(input: {
-  userId: string;
-  hskLevel: HskLevel;
-}): Promise<{ story: AppStory; targetHanzi: string } | null> {
-  const stats = await getVocabularyReadStatsForUser(input.userId);
-  const ranked = rankVocabularyByStaleness(
-    getVocabularyCharactersUpToLevel(input.hskLevel),
-    stats,
-  );
-  const pool = ranked.slice(0, Math.min(STALE_POOL_SIZE, ranked.length));
-  if (!pool.length) {
-    return null;
-  }
-
-  const order = shuffleInPlace([...pool]);
-  const tryCount = Math.min(VOCAB_MATCH_ATTEMPTS, order.length);
-
-  for (let i = 0; i < tryCount; i += 1) {
-    const entry = order[i]!;
-    const story = await findRandomUnreadPublicStory({
-      ...input,
-      indexedTerm: entry.hanzi,
-    });
-    if (story) {
-      return { story, targetHanzi: entry.hanzi };
-    }
-  }
-
-  return null;
-}
-
-async function generateFallbackStory(input: {
+async function generatePrivateStory(input: {
   userId: string;
   hskLevel: HskLevel;
   tier: AiTier;
+  requestKey?: string | null;
 }): Promise<AppStory> {
   const stats = await getVocabularyReadStatsForUser(input.userId);
   const ranked = rankVocabularyByStaleness(
@@ -111,7 +66,10 @@ async function generateFallbackStory(input: {
     };
   });
 
-  return withAiGeneration(input.userId, { tier: input.tier, action: "story" }, async (generation) => {
+  return withAiGeneration(input.userId, {
+    tier: input.tier, action: "story", requestKey: input.requestKey,
+    input: { kind: "infinite", hskLevel: input.hskLevel },
+  }, async (generation) => {
     const topic = await buildStoryTopicViaWordBankAndLlm(generation, input.hskLevel);
     const generated = await generateStoryWithModel(generation, {
       topic,
@@ -121,14 +79,9 @@ async function generateFallbackStory(input: {
       focusCharacters,
     });
 
-    const baseSlug =
-      slugify(generated.titleTranslation) ||
-      slugify(generated.title) ||
-      `story-${Date.now()}`;
-
     return createGeneratedStory({
       userId: input.userId,
-      slug: `${baseSlug}-${Date.now().toString().slice(-5)}`,
+      slug: newStorySlug(generated.titleTranslation, generated.title),
       title: generated.title,
       titleTranslation: generated.titleTranslation,
       summary: generated.summary,
@@ -140,10 +93,14 @@ async function generateFallbackStory(input: {
       type: "story",
       hskLevel: input.hskLevel,
       level: mapHskLevelToStoryLevel(input.hskLevel),
-      visibility: "public_user",
+      visibility: "private_user",
       lessonLength: "short",
       generationRequestId: generation.id,
     });
+  }, async (slug) => {
+    const story = await getAccessibleStoryBySlug(slug, input.userId);
+    if (!story) throw new AiGenerationError(404, "Lesson no longer available.");
+    return story;
   });
 }
 
@@ -151,65 +108,19 @@ export async function resolveNextInfiniteStory(input: {
   userId: string | null;
   hskLevel: HskLevel;
   tier: AiTier;
-}): Promise<InfiniteFeedNextResult> {
-  if (!input.userId) {
-    const story = await findRandomUnreadPublicStory(input);
-    if (!story) {
-      return {
-        ok: false,
-        error: "No standalone public lessons at this level yet.",
-        code: "NO_STORIES",
-      };
-    }
-    return { ok: true, mode: "random", story };
+  generate?: boolean;
+  requestKey?: string | null;
+  excludeIds?: string[];
+}): Promise<{ mode: InfiniteFeedMode; story: AppStory; targetHanzi?: string } | null> {
+  if (input.generate) {
+    if (!input.userId) throw new AiGenerationError(401, "Sign in to generate a lesson.");
+    return { mode: "generated", story: await generatePrivateStory({ ...input, userId: input.userId }) };
   }
 
-  const matched = await tryVocabMatchedStory({
-    userId: input.userId,
-    hskLevel: input.hskLevel,
-  });
-
-  if (matched) {
-    return {
-      ok: true,
-      mode: "vocab",
-      story: matched.story,
-      targetHanzi: matched.targetHanzi,
-    };
-  }
-
-  try {
-    const story = await generateFallbackStory({
-      userId: input.userId,
-      hskLevel: input.hskLevel,
-      tier: input.tier,
-    });
-    return { ok: true, mode: "generated", story };
-  } catch (error) {
-    if (error instanceof AiGenerationError && (input.tier !== "free" || error.status === 429 || error.status === 503)) {
-      return {
-        ok: false,
-        error: error.message,
-        code: "GENERATION_FAILED",
-        status: error.status,
-        resetAt: error.resetAt,
-        neededCoins: error.neededCoins,
-      };
-    }
-    if (!(error instanceof AiGenerationError)) {
-      console.error("Infinite feed generation failed", error);
-    }
-    const randomUnread = input.tier === "free" && await findRandomUnreadPublicStory(input);
-    if (randomUnread) {
-      return { ok: true, mode: "random", story: randomUnread };
-    }
-    return {
-      ok: false,
-      error: error instanceof AiGenerationError
-        ? error.message
-        : "Failed to generate a story. Please try again.",
-      status: error instanceof AiGenerationError ? error.status : undefined,
-      code: "GENERATION_FAILED",
-    };
-  }
+  const terms = input.userId ? shuffleInPlace(rankVocabularyByStaleness(
+    getVocabularyCharactersUpToLevel(input.hskLevel),
+    await getVocabularyReadStatsForUser(input.userId),
+  ).slice(0, STALE_POOL_SIZE)).slice(0, VOCAB_MATCH_ATTEMPTS).map((entry) => entry.hanzi) : [];
+  const match = await findFeedLesson({ ...input, terms });
+  return match ? { ...match, mode: match.targetHanzi ? "vocab" : "random" } : null;
 }

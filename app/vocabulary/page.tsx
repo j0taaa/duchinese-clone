@@ -4,6 +4,9 @@ import Link from "next/link";
 import { AppHeader } from "@/components/app-header";
 import { EmptyState, PageContainer, PageHeader } from "@/components/page";
 import { VocabularyFilters } from "@/components/vocabulary/vocabulary-filters";
+import { SavedWords } from "@/components/vocabulary/saved-words";
+import { prisma } from "@/lib/prisma";
+import { matchesPinyin } from "@/shared/pinyin";
 import { VocabularyGroup } from "@/components/vocabulary/vocabulary-group";
 import { getServerSession } from "@/lib/session";
 import { getVocabularyReadStatsForUser } from "@/lib/story-service";
@@ -22,9 +25,17 @@ export default async function VocabularyPage({ searchParams }: VocabularyPagePro
   const selectedLevel = baseLevels.find((level) => level.key === params?.level)?.key ?? "all";
   const query = (Array.isArray(params?.q) ? params.q[0] : params?.q)?.trim() ?? "";
   const normalizedQuery = query.toLowerCase();
-  const levels = session
-    ? mergeVocabularyReadStats(baseLevels, await getVocabularyReadStatsForUser(session.user.id))
-    : baseLevels;
+  const [stats, cards, total] = session ? await Promise.all([
+    getVocabularyReadStatsForUser(session.user.id),
+    prisma.savedWord.findMany({
+      where: { userId: session.user.id },
+      orderBy: [{ dueAt: "asc" }, { id: "asc" }],
+      select: { id: true, word: true, pinyin: true, definition: true, sentence: true, dueAt: true },
+      take: 20,
+    }),
+    prisma.savedWord.count({ where: { userId: session.user.id } }),
+  ]) : [null, [], 0] as const;
+  const levels = stats ? mergeVocabularyReadStats(baseLevels, stats) : baseLevels;
 
   const allCharacters = new Set<string>();
   const readCharacters = new Set<string>();
@@ -41,7 +52,7 @@ export default async function VocabularyPage({ searchParams }: VocabularyPagePro
       ...level,
       characters: normalizedQuery
         ? level.characters.filter(({ hanzi, pinyin, definition }) =>
-            [hanzi, pinyin, definition].some((value) => value?.toLowerCase().includes(normalizedQuery)),
+            matchesPinyin(pinyin, normalizedQuery) || [hanzi, definition].some((value) => value?.toLowerCase().includes(normalizedQuery)),
           )
         : level.characters,
     }))
@@ -67,6 +78,8 @@ export default async function VocabularyPage({ searchParams }: VocabularyPagePro
             </p>
           }
         />
+
+        {session ? <SavedWords cards={[...cards]} now={new Date().getTime()} total={total} /> : null}
 
         <VocabularyFilters
           options={[

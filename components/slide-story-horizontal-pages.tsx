@@ -39,7 +39,7 @@ function ChunkBlock({
   const section = story.tokenizedSections[chunk.sectionIndex]!;
   const slice = section.tokens.slice(chunk.tokenStart, chunk.tokenEnd);
   return (
-    <div className="space-y-2">
+    <div data-reader-section={chunk.tokenEnd === section.tokens.length ? chunk.sectionIndex : undefined} className="space-y-2">
       <ReaderTokenLine
         tokens={slice}
         sectionIndex={chunk.sectionIndex}

@@ -20,6 +20,12 @@ until node -e '
   sleep 1
 done
 
+echo "Applying migrations"
+started=$(date +%s)
 ./node_modules/.bin/prisma migrate deploy
+echo "Migrations took $(($(date +%s) - started))s"
+echo "Checking starter lessons"
+started=$(date +%s)
 node --import tsx prisma/seed.ts
+echo "Seed check took $(($(date +%s) - started))s"
 exec node server.js

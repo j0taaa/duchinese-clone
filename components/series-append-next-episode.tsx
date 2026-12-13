@@ -4,6 +4,7 @@ import { Loader2, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { useGenerationRequest } from "@/components/use-generation-request";
 import { AiTierPicker, canAffordTier, GenerationIssueMessage, type GenerationIssue } from "@/components/ai-tier-picker";
 import { Button } from "@/components/ui/button";
 
@@ -15,6 +16,7 @@ export function SeriesAppendNextEpisode({ seriesSlug, generationOptions }: {
   generationOptions: GenerationOptions;
 }) {
   const router = useRouter();
+  const generate = useGenerationRequest();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<GenerationIssue | null>(null);
   const [tier, setTier] = useState<AiTier>("free");
@@ -26,11 +28,7 @@ export function SeriesAppendNextEpisode({ seriesSlug, generationOptions }: {
     setError(null);
     setLoading(true);
     try {
-      const res = await fetch(`/api/series/${encodeURIComponent(seriesSlug)}/append-episode`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tier }),
-      });
+      const res = await generate(`/api/series/${encodeURIComponent(seriesSlug)}/append-episode`, { tier });
       const data = (await res.json()) as { ok?: boolean; error?: string; neededCoins?: number };
 
       if (!res.ok || !data.ok) {

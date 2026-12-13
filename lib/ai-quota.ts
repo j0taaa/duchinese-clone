@@ -1,5 +1,7 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
+
 import { AiGenerationError, aiGenerationTimeout } from "@/lib/ai-generation-error";
 import { refundFailedGeneration, sweepExpiredGenerationDebits } from "@/lib/ai-generation-lease";
 import { createGenerationSpend, type GenerationSpend } from "@/lib/ai-spend";
@@ -69,15 +71,25 @@ export async function getGenerationOptions(userId: string): Promise<GenerationOp
     }),
     getAiQuota(userId),
   ]);
-  return { coinBalance, quota, tiers: getAiTierOptions() };
+  return { available: Boolean(process.env.OPENROUTER_API_KEY?.trim()), coinBalance, quota, tiers: getAiTierOptions() };
 }
 
 export async function withAiGeneration<T>(
   userId: string,
-  options: { tier: AiTier; action: GenerationAction },
+  options: { tier: AiTier; action: GenerationAction; requestKey?: string | null; input: object },
   run: (generation: AiGeneration) => Promise<T>,
+  replay: (slug: string) => Promise<T>,
 ): Promise<T> {
-  const { tier, action } = options;
+  const { tier, action, requestKey } = options;
+  if (requestKey != null && !/^[A-Za-z0-9._:-]{8,128}$/.test(requestKey)) {
+    throw new AiGenerationError(400, "Invalid generation request ID.");
+  }
+  if (tier !== "free" && !requestKey) {
+    throw new AiGenerationError(400, "Please refresh to start a paid generation with a request ID.");
+  }
+  const inputHash = requestKey
+    ? createHash("sha256").update(JSON.stringify([tier, action, options.input])).digest("hex")
+    : null;
   const { model, prices } = getAiTier(tier);
   const coinsCharged = prices[action];
   const timeoutMs = readLimit(process.env.AI_GENERATION_TIMEOUT_MS, 120_000, 300_000);
@@ -90,13 +102,30 @@ export async function withAiGeneration<T>(
     await sweepExpiredGenerationDebits(tx, userId, now);
 
     // Return admission failures so that expired debit refunds still commit.
-    let freeApiKey: string | undefined;
-    if (tier === "free") {
-      try {
-        freeApiKey = requireOpenRouterApiKey();
-      } catch (error) {
-        return { error };
+    if (requestKey) {
+      const previous = await tx.aiGenerationRequest.findUnique({
+        where: { userId_requestKey: { userId, requestKey } },
+        select: { inputHash: true, activeUntil: true, resultSlug: true },
+      });
+      if (previous) {
+        if (previous.inputHash !== inputHash) {
+          return { error: new AiGenerationError(409, "This request ID belongs to different generation settings.") };
+        }
+        if (previous.resultSlug) return { resultSlug: previous.resultSlug };
+        if (previous.activeUntil && previous.activeUntil > now) {
+          return { error: new AiGenerationError(429, "This generation is still running.", previous.activeUntil) };
+        }
+        return { error: new AiGenerationError(409, "This generation did not complete. Start a new request.") };
       }
+    }
+    let apiKey: string;
+    try {
+      apiKey = requireOpenRouterApiKey();
+    } catch (error) {
+      return { error };
+    }
+    if (coinsCharged && !getModelTokenRates(model)) {
+      return { error: new AiGenerationError(503, "This tier has no configured model pricing.") };
     }
 
     const active = await tx.aiGenerationRequest.findFirst({
@@ -158,6 +187,8 @@ export async function withAiGeneration<T>(
         userId,
         tier,
         coinsCharged,
+        requestKey,
+        inputHash,
         createdAt: now,
         activeUntil: new Date(deadline + LEASE_GRACE_MS),
       },
@@ -174,11 +205,12 @@ export async function withAiGeneration<T>(
         throw new Error("Generation debit failed after locking the balance.");
       }
     }
-    return { id: reservation.id, deadline, freeApiKey };
+    return { id: reservation.id, deadline, apiKey };
   }, { isolationLevel: "ReadCommitted" });
   if ("error" in admission) throw admission.error;
 
-  const { id, deadline, freeApiKey } = admission;
+  if (admission.resultSlug !== undefined) return replay(admission.resultSlug);
+  const { id, deadline, apiKey } = admission;
   let failed = false;
   try {
     const remaining = deadline - Date.now();
@@ -186,7 +218,7 @@ export async function withAiGeneration<T>(
     return await run({
       id,
       userId,
-      apiKey: freeApiKey ?? requireOpenRouterApiKey(),
+      apiKey,
       tier,
       model,
       signal: AbortSignal.timeout(remaining),

@@ -6,32 +6,14 @@ import { useMobileApp } from "@/lib/mobile-app-context";
 import { colors } from "@/lib/theme";
 
 export default function ProfileScreen() {
-  const { isSignedIn, session, signOut, usage } = useMobileApp();
-
-  const totals = usage.reduce(
-    (accumulator, entry) => {
-      accumulator.generations += 1;
-      accumulator.totalTokens += entry.totalTokens;
-      accumulator.promptTokens += entry.promptTokens;
-      accumulator.completionTokens += entry.completionTokens;
-      accumulator.costCredits += Number(entry.costCredits);
-      return accumulator;
-    },
-    {
-      generations: 0,
-      totalTokens: 0,
-      promptTokens: 0,
-      completionTokens: 0,
-      costCredits: 0,
-    },
-  );
+  const { isSignedIn, session, signOut, usage, usageSummary: totals } = useMobileApp();
 
   if (!isSignedIn || !session) {
     return (
       <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
         <EmptyState
           title="Sign in to access your profile"
-          message="The mobile app mirrors the website's account-gated generation and usage tracking."
+          message="See your reading and generation history across devices."
         />
         <View style={styles.buttonRow}>
           <Pressable onPress={() => router.push("/auth/sign-in")} style={styles.primaryButton}>
@@ -57,25 +39,17 @@ export default function ProfileScreen() {
       </View>
 
       <View style={styles.statsGrid}>
-        <StatCard label="Generations" value={String(totals.generations)} />
+        <StatCard label="Generation requests" value={String(totals.generations)} />
         <StatCard label="Total tokens" value={totals.totalTokens.toLocaleString()} />
         <StatCard
           label="Prompt / completion"
           value={`${totals.promptTokens.toLocaleString()} / ${totals.completionTokens.toLocaleString()}`}
         />
-        <StatCard label="Credits" value={totals.costCredits.toFixed(4)} />
-      </View>
-
-      <View style={styles.usageCard}>
-        <Text style={styles.sectionTitle}>Active model</Text>
-        <Text style={styles.usageTitle}>Local mobile scaffold generator</Text>
-        <Text style={styles.usageMeta}>
-          The website shows the configured model and usage source. This mobile version keeps the same profile surface, but generation is still local-first until a real backend is connected.
-        </Text>
+        <StatCard label="Provider cost" value={Number(totals.costCredits).toFixed(4)} />
       </View>
 
       <View style={styles.usageSection}>
-        <Text style={styles.sectionTitle}>Recent activity</Text>
+        <Text style={styles.sectionTitle}>Latest provider calls (up to 20)</Text>
         {usage.length ? (
           <View style={styles.stack}>
             {usage.map((entry) => (
@@ -85,7 +59,7 @@ export default function ProfileScreen() {
                   {new Date(entry.createdAt).toLocaleString()} · {entry.totalTokens.toLocaleString()} tokens
                 </Text>
                 <Text style={styles.usageMeta}>
-                  Prompt {entry.promptTokens.toLocaleString()} / Completion {entry.completionTokens.toLocaleString()} · Credits {entry.costCredits}
+                  Prompt {entry.promptTokens.toLocaleString()} / Completion {entry.completionTokens.toLocaleString()} · Cost {entry.costCredits}
                 </Text>
               </View>
             ))}

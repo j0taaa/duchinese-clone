@@ -13,6 +13,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 
+import { useGenerationRequest } from "@/components/use-generation-request";
 import { AiTierPicker, canAffordTier, GenerationIssueMessage, type GenerationIssue } from "@/components/ai-tier-picker";
 import { HskBadge } from "@/components/hsk-badge";
 import { EmptyState, SectionHeader } from "@/components/page";
@@ -75,10 +76,11 @@ export function GenerateStudio({
   recentStories,
   generationOptions,
 }: {
-  recentStories: AppStory[];
+  recentStories: Pick<AppStory, "id" | "slug" | "hskLevel" | "title" | "titleTranslation" | "visibility">[];
   generationOptions: GenerationOptions;
 }) {
   const router = useRouter();
+  const generate = useGenerationRequest();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<GenerationIssue | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -100,7 +102,7 @@ export function GenerateStudio({
   const currentReview = includesReview && reviewResult?.nonce === reviewNonce ? reviewResult : null;
   const isLoadingReview = includesReview && !currentReview;
   const isSeries = creationMode === "series";
-  const canGenerate = canAffordTier(generationOptions, tier, creationMode) &&
+  const canGenerate = !isLoadingReview && !currentReview?.error && canAffordTier(generationOptions, tier, creationMode) &&
     (tier !== "free" || generationOptions.quota.remaining > 0);
   const lessonType = lessonTypes.find((option) => option.value === type);
 
@@ -149,26 +151,22 @@ export function GenerateStudio({
   }, [hskLevel, includesReview, reviewNonce]);
 
   function submitGeneration() {
-    if (!canGenerate) return;
+    if (!canGenerate || isPending) return;
     setError(null);
     setSuccess(null);
 
     startTransition(async () => {
       try {
-        const response = await fetch("/api/stories/generate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            creationMode,
-            tier,
-            topic: topicMode === "custom" ? topic : "",
-            hskLevel,
-            type,
-            length,
-            visibility,
-            useVocabularyTargets: includesReview,
-            reviewCharacters: currentReview?.characters.map((entry) => entry.hanzi) ?? [],
-          }),
+        const response = await generate("/api/stories/generate", {
+          creationMode,
+          tier,
+          topic: topicMode === "custom" ? topic : "",
+          hskLevel,
+          type,
+          length,
+          visibility,
+          useVocabularyTargets: includesReview,
+          reviewCharacters: currentReview?.characters.map((entry) => entry.hanzi) ?? [],
         });
 
         const data = (await response.json()) as {

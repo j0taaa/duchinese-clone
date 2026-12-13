@@ -15,21 +15,24 @@ const lesson = { rates: standard, promptTokens: 1_000, maxCompletionTokens: 4_00
 const premise = { rates: idea, promptTokens: 1_000, maxCompletionTokens: 380 };
 const noUsage = { costCredits: null, promptTokens: null, completionTokens: null, totalTokens: null };
 
-test("only the initial attempt of each required step bypasses the spend check", () => {
+test("required steps also respect the configured budget", () => {
   const spend = createGenerationSpend(3, lesson, "0.0001");
-  checkGenerationSpend(spend, premise, { purpose: "premise", firstAttempt: true });
-  recordGenerationSpend(spend, { ...noUsage, costCredits: 0.001 }, premise);
-
-  assert.throws(
-    () => checkGenerationSpend(spend, premise, { purpose: "premise", firstAttempt: false }),
-    AiSpendBudgetError,
-  );
-  checkGenerationSpend(spend, lesson, { purpose: "lesson", firstAttempt: true });
-  recordGenerationSpend(spend, { ...noUsage, costCredits: 0.02 }, lesson);
-
-  for (const purpose of ["lesson", "revision"] as const) {
-    assert.throws(() => checkGenerationSpend(spend, lesson, { purpose, firstAttempt: false }), AiSpendBudgetError);
+  for (const purpose of ["premise", "lesson", "revision"] as const) {
+    assert.throws(() => checkGenerationSpend(spend, lesson, { purpose, firstAttempt: true }), AiSpendBudgetError);
   }
+});
+
+test("the first premium lesson reduces output to leave room for the prompt", () => {
+  const request = {
+    rates: { promptUsdPerMillion: 4, completionUsdPerMillion: 20 },
+    promptTokens: 4_000, maxCompletionTokens: 8_000,
+  };
+  const spend = createGenerationSpend(12, request);
+  const limited = checkGenerationSpend(spend, request, { purpose: "lesson", firstAttempt: true });
+  assert.equal(limited, 6_400);
+  assert.ok(estimateRequestUsd({ ...request, maxCompletionTokens: limited }) <= spend.limitUsd + 1e-12);
+  assert.throws(() => checkGenerationSpend(spend, { ...request, rates: undefined },
+    { purpose: "lesson", firstAttempt: true }), AiSpendBudgetError);
 });
 
 test("optional calls account for prior spend and reserve room for the initial lesson", () => {
