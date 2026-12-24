@@ -24,13 +24,14 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const userId = session?.user.id;
   const snapshot = preferences.get(sceneKey(level, userId))?.value;
   const history = readMemory(snapshot);
-  const initial = await loadFeed(level, history, userId, [], true);
+  const start = typeof params.story === "string" && params.story ? params.story : true;
+  const initial = await loadFeed(level, history, userId, [], start);
 
   return (
     <main className="flex h-dvh flex-col pt-[env(safe-area-inset-top)]">
       <AppHeader active="infinite" />
       <h1 className="sr-only">Feed</h1>
-      <InfiniteFeed key={sceneKey(level, userId) + (snapshot ?? "")} snapshot={snapshot} userId={userId} initialLevel={level}
+      <InfiniteFeed key={sceneKey(level, userId) + (snapshot ?? "") + start} snapshot={snapshot} userId={userId} initialLevel={level}
         initial={initial} history={history} restoreLegacyLevel={!requested && !saved} />
     </main>
   );

@@ -103,9 +103,11 @@ test("every conversation offers different responses and complete reading help", 
 
 test("all feed paths, including non-default endings, resolve to the expected text", async () => {
   const { episodes, readingEdition, otherRoute } = await import("@/lib/feed/episodes");
-  const { turn } = await import("@/lib/feed/model");
-  assert.deepEqual(new Set(episodes.filter(e => e.rounds.length >= 4).map(e => e.level)), new Set(["1","2","3","4","5","6"]));
+  const { turn, scene } = await import("@/lib/feed/model");
+  assert.deepEqual(new Set(episodes.filter(e => e.rounds.length >= 8).map(e => e.level)), new Set(["1","2","3","4","5","6"]));
   for (const e of episodes) {
+    assert.ok(e.rounds.length >= 3);
+    for (const [prompt] of e.rounds) assert.ok(prompt[0].match(/\p{Script=Han}/gu)!.length >= 20, e.slug);
     const lines = [...readingEdition(e), ...otherRoute(e)];
     for (const {hanzi, pinyin, english} of lines) {
       assert.ok(english.trim());
@@ -122,6 +124,16 @@ test("all feed paths, including non-default endings, resolve to the expected tex
         const pick = (path >> part) & 1;
         answers.push(pick);
         const result = turn(lesson, cue);
+        const frame = scene(lesson, cue);
+        assert.equal(frame.reply, result.reply);
+        assert.equal(frame.back, part);
+        assert.equal(frame.finished, result.finished);
+        if (!frame.finished) {
+          const next = { ...cue, part: part + 1 };
+          assert.deepEqual(frame, scene(lesson, next));
+          assert.equal(lines[frame.prompts[0]].hanzi, e.rounds[part + 1][0][0]);
+          assert.deepEqual(frame.choices, turn(lesson, next).choices);
+        }
         assert.equal(lines[result.reply].hanzi, round[pick * 2 + 1][0]);
         assert.equal(lines[result.reply + 1].hanzi, round[pick * 2 + 2][0]);
         assert.equal(result.finished,part === e.rounds.length - 1);
@@ -142,6 +154,7 @@ test("feed diversity separates similar plots and cycles through fresh posts befo
   const pool = rows.filter(s => s.hskLevel==="1");
   const order=selectBatch(pool,{...memory,recent:[]},[],new Set(),pool.length,false,()=>.5);
   assert.equal(order[0],"breakfast-hotline");
+  assert.equal(selectBatch(pool, memory, [], new Set(), 1, "reply-1-2")[0], "reply-1-2");
   assert.equal(new Set(order).size,pool.length);
   assert.equal(selectBatch(pool,{...memory,recent:order},[],new Set(),1,false,()=>.5)[0],order[0]);
 });
@@ -179,4 +192,19 @@ test("feed allows ordinary prefetches, limits bursts and refills independently",
   assert.equal(allowFeedRequest("a", 101), false);
   assert.equal(allowFeedRequest("b", 101), true);
   assert.equal(allowFeedRequest("a", 300), true);
+});
+
+test("reading pages group short paragraphs and retain saved section indexes", async () => {
+  const { scene, readingPages } = await import("@/lib/feed/model");
+  const sections = [12, 13, 14, 30, 18, 70].map(size => ({ hanzi: "字".repeat(size) }));
+  const lesson = { level: "1", rounds: 0, sections } as import("@/lib/feed/model").Lesson;
+  const pages = readingPages(sections, lesson.level);
+  assert.deepEqual(pages, [[0, 1, 2], [3, 4], [5]]);
+  for (const [part] of sections.entries()) {
+    const frame = scene(lesson, { id: "story", part, answers: [] });
+    assert.ok(frame.prompts.includes(part));
+    assert.equal(frame.next, pages[frame.page + 1]?.[0]);
+    assert.equal(frame.back, pages[frame.page - 1]?.[0]);
+    assert.equal(frame.finished, part === 5);
+  }
 });

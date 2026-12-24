@@ -41,7 +41,7 @@ export function profile(row: Candidate) {
   const pairs = new Set<string>();
   for (let k = 1; k < plain.length; k++) pairs.add(plain.slice(k - 1, k + 1));
   return { id: row.id, format, tone, motif, pairs, group: row.seriesGroupSlug,
-    interactive: !!episode, serial: (episode?.rounds.length ?? 0) > 1,
+    interactive: !!episode, serial: (episode?.rounds.length ?? 0) >= 8,
     sequel: !row.isSeeded && (row.seriesEpisode ?? 0) > 1, community: !row.isSeeded };
 }
 
@@ -61,7 +61,7 @@ export function similarity(a: Profile, b: Profile) {
 
 export function selectBatch(
   rows: Candidate[], history: History, ahead: string[], completed: Set<string>,
-  count: number, resume = false, random = Math.random,
+  count: number, resume: boolean | string = false, random = Math.random,
 ) {
   const candidates = rows.map(profile);
   const profiles = new Map(candidates.map(p => [p.id, p]));
@@ -72,7 +72,8 @@ export function selectBatch(
   const focus = new Set(rows.filter(row => history.focus?.some(word => row.excerpt.includes(word))).map(row => row.id));
   const chosen: string[] = [];
   if (resume) {
-    const saved = [history.cue, ...(history.paused ?? [])].find(cue => cue && !history.skipped.includes(cue.id) && profiles.has(cue.id));
+    const requested = rows.find(row => row.isSeeded && row.slug === resume);
+    const saved = requested ?? [history.cue, ...(history.paused ?? [])].find(cue => cue && !history.skipped.includes(cue.id) && profiles.has(cue.id));
     if (saved) chosen.push(saved.id);
   }
   while (chosen.length < count) {

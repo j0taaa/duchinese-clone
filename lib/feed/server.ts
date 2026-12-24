@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isDatabaseUnavailable } from "@/lib/db-availability";
 import { alignPinyin, buildReaderStory, tokenizeChineseTextWithPinyin } from "@/lib/dictionary";
-import { bySlug, otherRoute } from "@/lib/feed/episodes";
+import { bySlug, otherRoute, readingEdition } from "@/lib/feed/episodes";
 import type { History, Lesson } from "@/lib/feed/model";
 import { profile, selectBatch } from "@/lib/feed/selection";
 import { prisma } from "@/lib/prisma";
@@ -37,7 +37,9 @@ export function readMemory(cookie?: string): History {
 function lesson(story: AppStory, history: History, completed: Set<string>, nextId?: string): Lesson {
   const episode = story.isSeeded ? bySlug.get(story.slug) : undefined;
   const { tone, format } = profile(story);
-  const sections = [...buildReaderStory(story).tokenizedSections];
+  // Both branches must come from the same edition during a seed rollout.
+  const source = episode ? { ...story, sections: readingEdition(episode) } : story;
+  const sections = [...buildReaderStory(source).tokenizedSections];
   if (episode) {
     for (const line of otherRoute(episode)) {
       sections.push({ ...line, tokens: tokenizeChineseTextWithPinyin(line.hanzi, line.pinyin) });
@@ -68,7 +70,7 @@ const catalogFields = {
   type: true, seriesGroupSlug: true, seriesEpisode: true,
 } as const;
 
-export async function loadFeed(level: HskLevel, history: History, userId?: string, ahead: string[] = [], resume = false, nextOf?: string) {
+export async function loadFeed(level: HskLevel, history: History, userId?: string, ahead: string[] = [], resume: boolean | string = false, nextOf?: string) {
   // Never add the viewer to this visibility predicate. Even the author's
   // unpublished lessons and later private episodes must stay out of this feed.
   const where = { ...visibleStoriesWhere(), hskLevel: level };

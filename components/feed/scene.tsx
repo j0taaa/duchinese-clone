@@ -9,7 +9,7 @@ import { ReaderTokenLine, type ReaderWord } from "@/components/reader-token-line
 import { useReadingProgress } from "@/components/reader/progress";
 import { WordSheet } from "@/components/reader/word-definition";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { turn, type Cue, type Lesson } from "@/lib/feed/model";
+import { scene, turn, type Cue, type Lesson } from "@/lib/feed/model";
 
 type SceneProps = {
   lesson: Lesson;
@@ -65,18 +65,16 @@ export function FeedScene(props: SceneProps) {
     setSelected({ token, position: section + ":" + i });
     props.onLookup(token.text);
   }
-  const { prompt, choices, reply, ending, finished } = turn(lesson, cue);
+  const { page, total, prompts, choices, reply, ending, finished, back, next } = scene(lesson, cue);
   const visible = active && !open && !selected;
   const progress = useReadingProgress(lesson.id, Boolean(userId && visible), visible ? props.onFinish : undefined);
   const lines = open ? transcript(lesson, cue) : [];
-  const answered = reply !== undefined;
-  const endIndex = ending ?? (answered ? reply + 1 : prompt);
-  const previous = cue.part > 0 ? turn(lesson, { ...cue, part: cue.part - 1 }) : null;
+  const endIndex = ending ?? (reply !== undefined ? reply + 1 : prompts.at(-1));
 
   function showLine(index: number, kind = "", inReader = false) {
     const section = lesson.sections[index];
     const last = inReader ? index === lines.at(-1) : finished && endIndex === index;
-    const explicit = !inReader && (cue.part > 0 || answered);
+    const explicit = !inReader && (page > 0 || reply !== undefined);
     return (
       <div key={index} data-reader-section={index}
         data-feed-end={last ? (explicit ? "explicit" : "passive") : undefined} className={kind}>
@@ -91,11 +89,10 @@ export function FeedScene(props: SceneProps) {
   }
 
   function choose(index: number) {
-    onUpdate({ ...cue, answers: [...cue.answers.slice(0, cue.part), index] });
+    onUpdate({ ...cue, part: page, answers: [...cue.answers, index] });
   }
   function rewind() {
-    const part = answered ? cue.part : Math.max(0, cue.part - 1);
-    onUpdate({ ...cue, part, answers: cue.answers.slice(0, part) });
+    if (back !== undefined) onUpdate({ ...cue, part: back, answers: cue.answers.slice(0, back) });
   }
 
   return (
@@ -113,26 +110,29 @@ export function FeedScene(props: SceneProps) {
                 </div>
                 <span className="lane-meta">
                   {props.resumed && !finished ? "Resumed" : lesson.replay ? "Reread" : ""}
-                  {(lesson.rounds || lesson.sections.length) > 1 && <span>{cue.part + 1} / {lesson.rounds || lesson.sections.length}</span>}
+                  {total > 1 && <span>{page + 1} / {total}</span>}
                 </span>
+                {!!lesson.rounds && !finished && back !== undefined && (
+                  <button className="lane-undo" aria-label="Try another reply" title="Try another reply" onClick={rewind}>
+                    <RotateCcw size={17} />
+                  </button>
+                )}
               </div>
-              {previous && !answered && (
-                <p className="lane-last" lang="zh-Hans">
-                  {lesson.sections[previous.reply ?? previous.prompt].hanzi}
-                </p>
+              {finished && reply !== undefined && (
+                <p className="lane-last" lang="zh-Hans">{lesson.sections[prompts[0]].hanzi}</p>
               )}
-              {answered ? (
+              {reply !== undefined && (
                 <>
-                  <p className="lane-last" lang="zh-Hans">{lesson.sections[prompt].hanzi}</p>
                   {showLine(reply, "lane-mine")}
                   {showLine(reply + 1, "lane-result")}
                   {ending !== undefined && showLine(ending, "lane-result lane-coda")}
                 </>
-              ) : showLine(prompt, "lane-prompt")}
+              )}
+              {(!finished || !lesson.rounds) && prompts.map(index => showLine(index, "lane-prompt"))}
             </div>
           </div>
           <div className="lane-choices">
-            {!answered && choices.map((index, option) => {
+            {choices.map((index, option) => {
               const line = lesson.sections[index];
               return (
                 <button key={index} className="lane-choice"
@@ -164,16 +164,16 @@ export function FeedScene(props: SceneProps) {
                 </button>
               );
             })}
-            {(answered || !lesson.rounds) && (
+            {(finished || !lesson.rounds) && (
               <div className="lane-actions">
-                {(answered || cue.part > 0) && (
-                  <button onClick={rewind}><RotateCcw size={16} />{answered ? finished && lesson.rounds > 1 ? "Retry" : "Try another reply" : "Back"}</button>
+                {back !== undefined && (
+                  <button onClick={rewind}><RotateCcw size={16} />{lesson.rounds ? "Retry" : "Back"}</button>
                 )}
                 {finished && lesson.rounds > 1 && (
                   <button onClick={() => onUpdate({ id: cue.id, part: 0, answers: [] })}>Restart</button>
                 )}
-                {!finished ? (
-                  <button className="lane-primary" onClick={() => onUpdate({ ...cue, part: cue.part + 1 })}>
+                {next !== undefined ? (
+                  <button className="lane-primary" onClick={() => onUpdate({ ...cue, part: next })}>
                     Continue <ChevronRight size={17} />
                   </button>
                 ) : lesson.nextId ? (

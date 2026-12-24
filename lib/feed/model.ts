@@ -72,3 +72,45 @@ export function bookmark(history: History, cue: Cue, finished: boolean) {
 export function savedCue(history: History, id: string) {
   return history.cue?.id === id ? history.cue : history.paused?.find(c => c.id === id);
 }
+
+// Keep section indexes stable for bookmarks, dictionary lookups and read receipts.
+export function readingPages(sections: { hanzi: string }[], level: HskLevel) {
+  const target = 36 + (Number(level) - 1) * 8;
+  const pages: number[][] = [];
+  let count = 0;
+  for (const [i, section] of sections.entries()) {
+    const size = section.hanzi.match(/\p{Script=Han}/gu)?.length ?? 0;
+    if (!i || (count >= target && count + size > target * 1.4) ||
+        (count >= target / 2 && count + size > target * 1.8)) {
+      pages.push([]);
+      count = 0;
+    }
+    pages[pages.length - 1].push(i);
+    count += size;
+  }
+  return pages;
+}
+
+export function scene(lesson: Lesson, cue: Cue) {
+  if (!lesson.rounds) {
+    const pages = readingPages(lesson.sections, lesson.level);
+    const page = pages.findIndex(group => group.includes(cue.part));
+    return {
+      page, total: pages.length, prompts: pages[page], choices: [],
+      back: pages[page - 1]?.[0], next: pages[page + 1]?.[0],
+      finished: page === pages.length - 1, reply: undefined, ending: undefined,
+    };
+  }
+
+  // Both old bookmarks (before or after Continue) lead to the same next question.
+  const answered = cue.answers.length;
+  const page = Math.min(answered, lesson.rounds - 1);
+  const question = turn(lesson, { ...cue, part: page });
+  const previous = answered ? turn(lesson, { ...cue, part: answered - 1 }) : undefined;
+  return {
+    page, total: lesson.rounds, prompts: [question.prompt],
+    choices: question.finished ? [] : question.choices,
+    back: answered ? answered - 1 : undefined, next: undefined,
+    finished: question.finished, reply: previous?.reply, ending: question.ending,
+  };
+}
