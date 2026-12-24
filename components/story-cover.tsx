@@ -1,42 +1,17 @@
-import { getStoryArtwork } from "@/lib/story-art";
 import { cn } from "@/lib/utils";
 
-/** Soft generated cover with the story's emoji and a large watermark hanzi from its title. */
-export function StoryCover({
-  seed,
-  emoji,
-  title,
-  className,
-  children,
-}: {
-  seed: string;
-  emoji?: string | null;
-  title: string;
-  className?: string;
-  children?: React.ReactNode;
-}) {
-  const art = getStoryArtwork(seed);
-  const glyph = Array.from(title.replace(/[^㐀-鿿]/g, ""))[0] ?? "读";
-
+/** The same 田字格 practice square follows a title from the catalog into the reader. */
+export function StoryCover({ title, className }: { title: string; className?: string }) {
+  const glyph = title.match(/\p{Script=Han}/u)?.[0] ?? "读";
   return (
-    <div
-      className={cn("relative isolate overflow-hidden dark:brightness-[0.82] dark:saturate-[0.9]", className)}
-      style={{ backgroundImage: art.surface }}
-    >
-      <div className="absolute inset-0 -z-10" style={{ backgroundImage: art.glow }} />
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-[0.18em] -right-[0.06em] -z-10 select-none font-reading text-[7rem] font-bold leading-none opacity-[0.16]"
-        style={{ color: art.ink }}
-      >
-        {glyph}
-      </span>
-      {emoji ? (
-        <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[2.1rem] leading-none tracking-[0.08em] drop-shadow-sm">
-          {emoji}
-        </span>
-      ) : null}
-      {children}
-    </div>
+    <span aria-hidden="true" lang="zh-Hans" className={cn(
+      "story-mark relative inline-grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg border border-primary/20 bg-accent/65 font-reading text-[1.75rem] font-semibold leading-none text-accent-foreground",
+      className,
+    )}>
+      <svg className="absolute inset-0 size-full text-primary/25" viewBox="0 0 48 48" fill="none">
+        <path d="M0 24H48M24 0V48" stroke="currentColor" strokeDasharray="2 2" />
+      </svg>
+      <span className="relative -translate-y-[0.06em]">{glyph}</span>
+    </span>
   );
 }

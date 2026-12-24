@@ -60,7 +60,7 @@ export default async function MyLibraryPage({ searchParams }: PageProps<"/my-lib
           {series.length ? (
             <section>
               <SectionHeader title="Series" />
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
                 {series.map((entry) => (
                   <div key={entry.slug} className="min-w-0">
                   <SeriesCard
@@ -77,7 +77,7 @@ export default async function MyLibraryPage({ searchParams }: PageProps<"/my-lib
           {standalone.length ? (
             <section>
               {series.length ? <SectionHeader title="Standalone stories" /> : null}
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
                 {standalone.map((story) => (
                   <div key={story.id} className="min-w-0">
                     <StoryCard story={story} showAuthor={false} isRead={readStories.has(story.id)} />

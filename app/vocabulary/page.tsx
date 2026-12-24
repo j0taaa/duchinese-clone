@@ -64,16 +64,16 @@ export default async function VocabularyPage({ searchParams }: VocabularyPagePro
       <PageContainer>
         <PageHeader
           title="Vocabulary"
-          description="Browse HSK characters by level or look up a reading or meaning."
+          className="flex-row items-center justify-between"
           actions={
-            <p className="rounded-full bg-muted px-4 py-2 text-sm tabular-nums text-ink-soft">
+            <p className="text-right text-xs tabular-nums text-muted-foreground sm:text-sm">
               {session ? (
                 <>
                   <span className="font-semibold text-foreground">{readCharacters.size.toLocaleString()}</span>
-                  {" of "}{allCharacters.size.toLocaleString()} characters read
+                   / {allCharacters.size.toLocaleString()} read
                 </>
               ) : (
-                <>{allCharacters.size.toLocaleString()} characters across {levels.length} levels</>
+                <>{allCharacters.size.toLocaleString()} characters</>
               )}
             </p>
           }
@@ -82,6 +82,7 @@ export default async function VocabularyPage({ searchParams }: VocabularyPagePro
         {session ? <SavedWords cards={[...cards]} now={new Date().getTime()} total={total} /> : null}
 
         <VocabularyFilters
+          key={JSON.stringify([selectedLevel, query])}
           options={[
             { value: "all", label: "All levels" },
             ...levels.map((level) => ({ value: level.key, label: level.title })),

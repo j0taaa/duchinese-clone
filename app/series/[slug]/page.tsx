@@ -77,17 +77,8 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
         </Link>
 
         <div className="flex flex-col gap-12 pb-8">
-          <section className="grid gap-5 rounded-2xl border border-border bg-card p-4 shadow-card sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-start sm:gap-7 sm:p-6 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-8">
-            <StoryCover
-              seed={series.slug}
-              title={series.title}
-              emoji={null}
-              className="aspect-[3/1] rounded-xl sm:aspect-[4/5]"
-            >
-              <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center text-4xl lg:text-5xl">
-                {series.emojiTitle}
-              </span>
-            </StoryCover>
+          <section className="flex gap-3 rounded-2xl border border-border bg-card p-4 shadow-card sm:gap-5 sm:p-6">
+            <StoryCover title={series.title} className="hidden sm:inline-grid" />
             <div className="min-w-0">
               <PageHeader
                 className="pt-0 pb-3 sm:pt-0"

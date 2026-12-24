@@ -1,4 +1,4 @@
-import { BookOpen } from "lucide-react";
+import { StoryCover } from "@/components/story-cover";
 import Link from "next/link";
 
 import { prisma } from "@/lib/prisma";
@@ -18,9 +18,9 @@ export async function ContinueReading({ userId }: { userId?: string }) {
     <Link
       href={`/stories/${latest.story.slug}#section-${section}`}
       prefetch={false}
-      className="my-5 flex items-center gap-4 rounded-2xl border border-border bg-card px-5 py-4 shadow-card hover:bg-accent"
+      className="mb-2 flex items-center gap-3 rounded-2xl border border-border bg-card px-5 py-4 shadow-card hover:bg-accent"
     >
-      <BookOpen aria-hidden="true" className="size-5 shrink-0 text-primary" />
+      <StoryCover title={latest.story.title} />
       <div className="min-w-0">
         <p className="text-xs font-medium text-muted-foreground">Continue reading · Section {section}</p>
         <p className="truncate font-semibold">

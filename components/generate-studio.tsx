@@ -15,6 +15,7 @@ import { useEffect, useState, useTransition } from "react";
 
 import { useGenerationRequest } from "@/components/use-generation-request";
 import { AiTierPicker, canAffordTier, GenerationIssueMessage, type GenerationIssue } from "@/components/ai-tier-picker";
+import { StoryCover } from "@/components/story-cover";
 import { HskBadge } from "@/components/hsk-badge";
 import { EmptyState, SectionHeader } from "@/components/page";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -467,18 +468,21 @@ export function GenerateStudio({
                 key={story.id}
                 href={`/stories/${story.slug}`}
                 prefetch={false}
-                className="min-w-0 space-y-2 rounded-2xl border border-border bg-card p-4 shadow-card transition-shadow hover:shadow-card-hover"
+                className="flex min-w-0 gap-3 rounded-2xl border border-border bg-card p-4 shadow-card transition-colors hover:border-primary/35"
               >
-                <div className="flex flex-wrap items-center gap-2">
-                  <HskBadge level={story.hskLevel} />
-                  <span className="text-xs text-muted-foreground">
-                    {story.visibility === "public_user" ? "Public" : "Private"}
-                  </span>
+                <StoryCover title={story.title} />
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <HskBadge level={story.hskLevel} />
+                    <span className="text-xs text-muted-foreground">
+                      {story.visibility === "public_user" ? "Public" : "Private"}
+                    </span>
+                  </div>
+                  <h3 lang="zh" className="wrap-break-word font-reading text-lg font-semibold">
+                    {story.title}
+                  </h3>
+                  <p className="wrap-break-word text-sm text-ink-soft">{story.titleTranslation}</p>
                 </div>
-                <h3 lang="zh" className="wrap-break-word font-reading text-lg font-semibold">
-                  {story.title}
-                </h3>
-                <p className="wrap-break-word text-sm text-ink-soft">{story.titleTranslation}</p>
               </Link>
             ))}
           </div>

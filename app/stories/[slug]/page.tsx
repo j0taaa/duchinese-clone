@@ -44,7 +44,7 @@ export default async function StoryPage({ params }: StoryPageProps) {
 
   return (
     <>
-      <AppHeader active="library" mobileTabs={false} />
+      <AppHeader active="library" />
       <ReaderActivity storyId={story.id} signedIn={Boolean(session)} />
       <ReaderLayout
         userId={session?.user.id}

@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { AuthorAttribution } from "@/components/author-attribution";
 import { HskBadge } from "@/components/hsk-badge";
+import { StoryCover } from "@/components/story-cover";
 import { PageContainer } from "@/components/page";
 import { ReaderContent } from "@/components/reader-content";
 import { StorySidebar } from "@/components/story-sidebar";
@@ -39,7 +40,7 @@ export function ReaderLayout({
       <PageContainer
         width="wide"
         className={cn(
-          "grid gap-8 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))]! sm:pt-10",
+          "grid gap-8 pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))]! md:pb-12! sm:pt-5",
           hasLessons && "xl:grid-cols-[12rem_minmax(0,1fr)]",
         )}
       >
@@ -49,8 +50,8 @@ export function ReaderLayout({
           completed={readStoryIds.includes(story.id)}
           story={story}
           heading={
-            <header key="story-heading" className="border-b border-border pb-6 sm:pb-8">
-              <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
+            <header key="story-heading" className="border-b border-border pb-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <Link
                   href="/library"
                   prefetch={false}
@@ -61,17 +62,20 @@ export function ReaderLayout({
                 </Link>
                 {hasLessons ? <StorySidebar {...sidebar} variant="sheet" /> : null}
               </div>
-              <div className="space-y-2">
+              <div className="flex items-center gap-3">
+                <StoryCover title={story.title} />
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <h1 lang="zh-Hans" className="wrap-anywhere font-reading text-2xl font-semibold leading-snug sm:text-3xl">
+                    {story.title}
+                  </h1>
+                  <p className="wrap-anywhere text-sm text-muted-foreground sm:text-base">
+                    {story.titleTranslation}
+                  </p>
+                  {story.authorUserId && story.authorName ? (
+                    <AuthorAttribution authorUserId={story.authorUserId} authorName={story.authorName} />
+                  ) : null}
+                </div>
                 <HskBadge level={story.hskLevel} />
-                <h1 lang="zh-Hans" className="wrap-anywhere font-reading text-3xl font-semibold tracking-tight sm:text-4xl">
-                  {story.title}
-                </h1>
-                <p className="wrap-anywhere text-base text-muted-foreground sm:text-lg">
-                  {story.titleTranslation}
-                </p>
-                {story.authorUserId && story.authorName ? (
-                  <AuthorAttribution authorUserId={story.authorUserId} authorName={story.authorName} />
-                ) : null}
               </div>
             </header>
           }

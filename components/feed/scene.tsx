@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpRight, BookOpen, BriefcaseBusiness, ChevronRight, Dog, Loader2, MessageCircle, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, BookOpen, ChevronRight, Loader2, RotateCcw } from "lucide-react";
+import { StoryCover } from "@/components/story-cover";
 import { ReaderActivity } from "@/components/reader-activity";
 import { ReaderTokenLine, type ReaderWord } from "@/components/reader-token-line";
 import { useReadingProgress } from "@/components/reader/progress";
@@ -70,7 +71,6 @@ export function FeedScene(props: SceneProps) {
   const lines = open ? transcript(lesson, cue) : [];
   const answered = reply !== undefined;
   const endIndex = ending ?? (answered ? reply + 1 : prompt);
-  const Avatar = lesson.slug === "breakfast-hotline" ? Dog : lesson.slug === "night-shift-group" ? BriefcaseBusiness : MessageCircle;
   const previous = cue.part > 0 ? turn(lesson, { ...cue, part: cue.part - 1 }) : null;
 
   function showLine(index: number, kind = "", inReader = false) {
@@ -101,96 +101,96 @@ export function FeedScene(props: SceneProps) {
   return (
     <>
       {active && <ReaderActivity storyId={lesson.id} signedIn={!!userId} />}
-      <div className="lane-content" data-format={lesson.format} data-answer={answered} ref={progress}>
-        <div className="lane-copy scrollbar-none" key={cue.part + ":" + cue.answers.length} aria-live="polite">
-          <div className="lane-body">
-            <div className="lane-heading">
-              {lesson.format === "chat" && <span className="lane-avatar"><Avatar size={24} aria-hidden /></span>}
-              <div>
-                <h2 lang="zh-Hans">{lesson.title}</h2>
-                <span>{lesson.label}{lesson.author && " · " + lesson.author}</span>
-              </div>
-              <span className="lane-meta">
-                {props.resumed && !finished ? "Resumed" : lesson.replay ? "Reread" : ""}
-                {(lesson.rounds || lesson.sections.length) > 1 && <span>{cue.part + 1} / {lesson.rounds || lesson.sections.length}</span>}
-              </span>
-            </div>
-            {previous && !answered && (
-              <p className="lane-last" lang="zh-Hans">
-                {lesson.sections[previous.reply ?? previous.prompt].hanzi}
-              </p>
-            )}
-            {answered ? (
-              <>
-                <p className="lane-last" lang="zh-Hans">{lesson.sections[prompt].hanzi}</p>
-                {showLine(reply, "lane-mine")}
-                {showLine(reply + 1, "lane-result")}
-                {ending !== undefined && showLine(ending, "lane-result lane-coda")}
-              </>
-            ) : showLine(prompt, "lane-prompt")}
-          </div>
-        </div>
-        <div className="lane-choices">
-          {!answered && choices.map((index, option) => {
-            const line = lesson.sections[index];
-            return (
-              <button key={index} className="lane-choice"
-                onPointerDownCapture={() => { held.current = false; }}
-                onPointerUp={cancelHold} onPointerCancel={cancelHold} onPointerLeave={cancelHold}
-                onClick={event => { if (!held.current || !event.detail) choose(option); }}>
-                <span>
-                  <strong lang="zh-Hans">
-                    {line.tokens.map((token, i) => (
-                      <span key={i} title={token.interactive ? "Hold for meaning" : undefined}
-                        onPointerDown={event => {
-                          if (event.button === 0 && token.interactive) {
-                            delay.current = window.setTimeout(() => previewReplyWord(index, i), 450);
-                          }
-                        }}
-                        onContextMenu={event => {
-                          event.preventDefault();
-                          previewReplyWord(index, i);
-                        }}>
-                        {prefs.showPinyin && token.pinyin
-                          ? <ruby>{token.text}<rt lang="zh-Latn-pinyin">{token.pinyin}</rt></ruby>
-                          : token.text}
-                      </span>
-                    ))}
-                  </strong>
-                  {prefs.showEnglish && <small>{line.english}</small>}
+      <div className="flex min-h-0 flex-1 flex-col" ref={progress}>
+        <div key={cue.part + ":" + cue.answers.length} className="lane-content">
+          <div className="lane-copy" aria-live="polite">
+            <div className="lane-body">
+              <div className="lane-heading">
+                <StoryCover title={lesson.title} />
+                <div>
+                  <h2 lang="zh-Hans">{lesson.title}</h2>
+                  <span>{lesson.label}{lesson.author && " · " + lesson.author}</span>
+                </div>
+                <span className="lane-meta">
+                  {props.resumed && !finished ? "Resumed" : lesson.replay ? "Reread" : ""}
+                  {(lesson.rounds || lesson.sections.length) > 1 && <span>{cue.part + 1} / {lesson.rounds || lesson.sections.length}</span>}
                 </span>
-                <span className="lane-send"><ArrowUpRight size={18} /></span>
-              </button>
-            );
-          })}
-          {(answered || !lesson.rounds) && (
-            <div className="lane-actions">
-              {(answered || cue.part > 0) && (
-                <button onClick={rewind}><RotateCcw size={16} />{answered ? finished && lesson.rounds > 1 ? "Retry" : "Try another reply" : "Back"}</button>
+              </div>
+              {previous && !answered && (
+                <p className="lane-last" lang="zh-Hans">
+                  {lesson.sections[previous.reply ?? previous.prompt].hanzi}
+                </p>
               )}
-              {finished && lesson.rounds > 1 && (
-                <button onClick={() => onUpdate({ id: cue.id, part: 0, answers: [] })}>Restart</button>
-              )}
-              {!finished ? (
-                <button className="lane-primary" onClick={() => onUpdate({ ...cue, part: cue.part + 1 })}>
-                  Continue <ChevronRight size={17} />
-                </button>
-              ) : lesson.nextId ? (
-                <button className="lane-primary" onClick={props.onFollow} disabled={props.following}>
-                  {props.following ? <Loader2 className="size-4 animate-spin" /> : props.episodeError ? "Retry episode" : "Next episode"}
-                </button>
-              ) : (
-                <button className="lane-primary" onClick={() => onMove(1)} disabled={!props.hasNext}>Next story <ArrowDown size={17} /></button>
-              )}
+              {answered ? (
+                <>
+                  <p className="lane-last" lang="zh-Hans">{lesson.sections[prompt].hanzi}</p>
+                  {showLine(reply, "lane-mine")}
+                  {showLine(reply + 1, "lane-result")}
+                  {ending !== undefined && showLine(ending, "lane-result lane-coda")}
+                </>
+              ) : showLine(prompt, "lane-prompt")}
             </div>
-          )}
+          </div>
+          <div className="lane-choices">
+            {!answered && choices.map((index, option) => {
+              const line = lesson.sections[index];
+              return (
+                <button key={index} className="lane-choice"
+                  onPointerDownCapture={() => { held.current = false; }}
+                  onPointerUp={cancelHold} onPointerCancel={cancelHold} onPointerLeave={cancelHold}
+                  onClick={event => { if (!held.current || !event.detail) choose(option); }}>
+                  <span>
+                    <strong lang="zh-Hans">
+                      {line.tokens.map((token, i) => (
+                        <span key={i} title={token.interactive ? "Hold for meaning" : undefined}
+                          onPointerDown={event => {
+                            if (event.button === 0 && token.interactive) {
+                              delay.current = window.setTimeout(() => previewReplyWord(index, i), 450);
+                            }
+                          }}
+                          onContextMenu={event => {
+                            event.preventDefault();
+                            previewReplyWord(index, i);
+                          }}>
+                          {prefs.showPinyin && token.pinyin
+                            ? <ruby>{token.text}<rt lang="zh-Latn-pinyin">{token.pinyin}</rt></ruby>
+                            : token.text}
+                        </span>
+                      ))}
+                    </strong>
+                    {prefs.showEnglish && <small>{line.english}</small>}
+                  </span>
+                  <span className="lane-send"><ArrowUpRight size={18} /></span>
+                </button>
+              );
+            })}
+            {(answered || !lesson.rounds) && (
+              <div className="lane-actions">
+                {(answered || cue.part > 0) && (
+                  <button onClick={rewind}><RotateCcw size={16} />{answered ? finished && lesson.rounds > 1 ? "Retry" : "Try another reply" : "Back"}</button>
+                )}
+                {finished && lesson.rounds > 1 && (
+                  <button onClick={() => onUpdate({ id: cue.id, part: 0, answers: [] })}>Restart</button>
+                )}
+                {!finished ? (
+                  <button className="lane-primary" onClick={() => onUpdate({ ...cue, part: cue.part + 1 })}>
+                    Continue <ChevronRight size={17} />
+                  </button>
+                ) : lesson.nextId ? (
+                  <button className="lane-primary" onClick={props.onFollow} disabled={props.following}>
+                    {props.following ? <Loader2 className="size-4 animate-spin" /> : props.episodeError ? "Retry episode" : "Next episode"}
+                  </button>
+                ) : null}
+              </div>
+            )}
+          </div>
         </div>
       </div>
       <footer className="lane-footer">
         <button onClick={() => setOpen(true)}><BookOpen size={17} /> Read all</button>
         <button disabled={!props.hasPrevious} aria-label="Previous lesson" onClick={() => onMove(-1)}><ArrowUp size={18} /></button>
-        <button aria-label="Next lesson" disabled={!props.hasNext} onClick={() => onMove(1)}>
-          Next {props.hasNext || props.loadFailed ? <ArrowDown size={18} /> : <Loader2 className="size-4 animate-spin" />}
+        <button className={finished && !lesson.nextId ? "lane-primary" : undefined} aria-label="Next lesson" disabled={!props.hasNext} onClick={() => onMove(1)}>
+          {finished && !lesson.nextId ? "Next story" : "Next"} {props.hasNext || props.loadFailed ? <ArrowDown size={18} /> : <Loader2 className="size-4 animate-spin" />}
         </button>
       </footer>
       <Sheet open={active && open} onOpenChange={setOpen}>

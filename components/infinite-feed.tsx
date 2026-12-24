@@ -2,7 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Loader2 } from "lucide-react";
+import { ChevronDown, Languages, Loader2, NotebookPen } from "lucide-react";
+import { ToolbarToggle } from "@/components/reader/toolbar-toggle";
 import { FeedScene } from "@/components/feed/scene";
 import { saveReaderPreference, useReaderPreferences } from "@/components/reader/preferences";
 import { bookmark, remember, restore, savedCue, sceneKey, type Cue, type History, type Lesson } from "@/lib/feed/model";
@@ -208,7 +209,7 @@ export function InfiniteFeed({ initialLevel: level, initial, userId, history, sn
   const canRetry = error && active >= lastKey;
   return (
     <div className="lane-wrap">
-      <div className="lane-feed" data-tone={current?.lesson.tone}>
+      <div className="lane-feed">
         <div className="lane-tools">
           <label>
             {pending ? <Loader2 className="size-4 animate-spin" /> : <>HSK {level}<ChevronDown size={15} /></>}
@@ -217,9 +218,9 @@ export function InfiniteFeed({ initialLevel: level, initial, userId, history, sn
             </select>
           </label>
           {(["showPinyin", "showEnglish"] as const).map(k => (
-            <button key={k} aria-pressed={prefs[k]} onClick={() => saveReaderPreference(k, !prefs[k])}>
-              {k === "showPinyin" ? "Pinyin" : "English"}
-            </button>
+            <ToolbarToggle key={k} active={prefs[k]} onClick={() => saveReaderPreference(k, !prefs[k])}
+              label={k === "showPinyin" ? "Pinyin" : "English"}
+              icon={k === "showPinyin" ? <Languages /> : <NotebookPen />} />
           ))}
         </div>
         <div ref={port} className="lane-scroll scrollbar-none" role="region" aria-label="Story feed" tabIndex={0}
@@ -237,7 +238,7 @@ export function InfiniteFeed({ initialLevel: level, initial, userId, history, sn
             }
           }}>
           {items.map(item => (
-            <article className="feed-slide lane-slide" data-tone={item.lesson.tone}
+            <article className="feed-slide lane-slide"
               key={item.key + item.lesson.id} aria-label={item.lesson.label} inert={item.key !== active}>
               {Math.abs(item.key - active) <= 1 && (
                 <FeedScene lesson={item.lesson} cue={item.cue} active={item.key === active} userId={userId} prefs={prefs}

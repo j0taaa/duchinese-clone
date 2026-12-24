@@ -19,7 +19,7 @@ export type AppSection =
 
 type AppHeaderProps = {
   active: AppSection;
-  /** Show the fixed bottom tab bar on small screens (disable on immersive pages like the reader). */
+  /** Reserve room below page content for mobile navigation. */
   mobileTabs?: boolean;
 };
 
@@ -27,7 +27,7 @@ export function BrandMark({ className = "" }: { className?: string }) {
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex size-8 items-center justify-center rounded-[0.6rem] bg-primary font-reading text-[1.05rem] font-semibold leading-none text-primary-foreground shadow-[inset_0_-2px_0_oklch(0_0_0/0.15)] ${className}`}
+      className={`inline-flex size-8 items-center justify-center rounded-[0.6rem] bg-primary font-reading text-[1.05rem] font-semibold leading-none text-primary-foreground ${className}`}
     >
       汉
     </span>
@@ -57,8 +57,8 @@ export async function AppHeader({ active, mobileTabs = true }: AppHeaderProps) {
 
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-border/70 bg-background/80 backdrop-blur-xl supports-[backdrop-filter]:bg-background/70">
-        <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-2 px-4 sm:px-6 lg:gap-4 md:h-16">
+      <header className="sticky top-0 z-40 border-b border-border/70 bg-surface">
+        <div className="mx-auto flex h-14 w-full min-w-0 max-w-6xl items-center gap-2 px-4 sm:px-6 lg:gap-4 md:h-16">
           <Link
             href="/"
             aria-label="HanziLane home"
@@ -80,7 +80,7 @@ export async function AppHeader({ active, mobileTabs = true }: AppHeaderProps) {
                 prefetch={false}
                 aria-current={active === "coins" ? "page" : undefined}
                 aria-label={`${balance.toLocaleString()} coins. Buy coins`}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-accent px-3 text-sm font-medium tabular-nums text-accent-foreground hover:bg-primary/15"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-muted px-3 text-sm font-medium tabular-nums text-ink-soft hover:bg-primary/15"
               >
                 <Coins aria-hidden="true" className="size-4 shrink-0" />
                 {balance.toLocaleString()}
@@ -101,7 +101,7 @@ export async function AppHeader({ active, mobileTabs = true }: AppHeaderProps) {
                 <Link
                   href="/sign-up"
                   prefetch={false}
-                  className="hidden h-9 items-center rounded-full bg-foreground px-4 text-sm font-medium text-background transition-opacity hover:opacity-90 sm:inline-flex"
+                  className="hidden h-9 items-center rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 sm:inline-flex"
                 >
                   Get started
                 </Link>
@@ -114,7 +114,7 @@ export async function AppHeader({ active, mobileTabs = true }: AppHeaderProps) {
       {mobileTabs ? (
         <nav
           aria-label="Main"
-          className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-border/70 bg-background/85 backdrop-blur-xl md:hidden"
+          className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-border/70 bg-surface md:hidden"
         >
           <NavLinks items={navItems} active={active} variant="tabs" />
         </nav>

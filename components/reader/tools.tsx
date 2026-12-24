@@ -23,7 +23,7 @@ export function ReaderTools({ story }: { story: ReaderStory }) {
   const [settings, setSettings] = useState(false);
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-1.5 max-[410px]:[&_button]:gap-1 max-[410px]:[&_button]:px-2 max-[410px]:[&_button]:text-xs max-[350px]:[&_svg]:hidden">
         <Button variant="outline" onClick={() => setListen(!listen)} aria-expanded={listen}><Volume2 /> Listen</Button>
         <Button variant="outline" onClick={() => setSettings(!settings)} aria-expanded={settings}><Settings2 /> Display</Button>
         {story.visibility !== "private_user" ? (

@@ -55,7 +55,7 @@ export function ReaderTokenLine({
         const text = pinyin && showCharacters ? (
           <ruby>
             {token.text}
-            <rt lang="zh-Latn-pinyin" className={cn("font-sans leading-tight text-muted-foreground", largeText ? "text-base" : "text-xs sm:text-sm")}>{pinyin}</rt>
+            <rt lang="zh-Latn-pinyin" className={cn("font-sans leading-tight text-primary", largeText ? "text-base" : "text-xs sm:text-sm")}>{pinyin}</rt>
           </ruby>
         ) : showCharacters ? token.text : (
           <span lang="zh-Latn-pinyin" className="font-sans text-base leading-normal sm:text-lg">{pinyin}</span>

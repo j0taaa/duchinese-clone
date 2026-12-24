@@ -7,6 +7,7 @@ import { HskBadge } from "@/components/hsk-badge";
 import { ReaderTokenLine, type ReaderWord } from "@/components/reader-token-line";
 import { saveReaderPreference, useReaderPreferences } from "@/components/reader/preferences";
 import { FinishLesson, useReadingProgress } from "@/components/reader/progress";
+import { ToolbarToggle } from "@/components/reader/toolbar-toggle";
 import { ReaderTools } from "@/components/reader/tools";
 import { WordDefinition, WordSheet } from "@/components/reader/word-definition";
 import { SlideStoryHorizontalPages } from "@/components/slide-story-horizontal-pages";
@@ -105,9 +106,10 @@ function ReaderStoryContent({
   };
 
   const toolbar = suppressToolbar ? null : (
-    <ReaderBottomToolbar
+    <ReaderToolbar
+      userId={userId}
       story={story}
-      placement={isSlide ? "static" : "fixed"}
+      placement={isSlide ? "static" : "sticky"}
       showPinyin={showPinyin}
       showEnglish={showEnglish}
       showCharacters={showCharacters}
@@ -124,7 +126,7 @@ function ReaderStoryContent({
 
   const panels = (
     <>
-      {toolbar}
+      {isSlide && toolbar}
       <WordSheet
         open={sheet === "study" || (sheet === "definition" && (isSlide || !isDesktop))}
         onOpenChange={(open) => {
@@ -171,16 +173,17 @@ function ReaderStoryContent({
         : "grid justify-center gap-6 lg:grid-cols-[minmax(0,44rem)_13rem] lg:gap-8",
     )}>
       <article aria-label={heading ? undefined : story.titleTranslation} className={cn(
-        "mx-auto w-full min-w-0 max-w-[44rem] space-y-8 sm:space-y-10",
+        "mx-auto w-full min-w-0 max-w-[44rem] space-y-5 sm:space-y-6",
         isSlide && "min-h-0 flex-1 overflow-y-auto",
       )}>
         {heading ?? (isSlide ? <HskBadge level={story.hskLevel} /> : null)}
+        {!isSlide && toolbar}
         {!isSlide ? <ReaderTools story={story} /> : null}
         <a href={`#after-text-${story.id}`} className="sr-only focus:not-sr-only focus:inline-flex focus:min-h-9 focus:items-center focus:text-primary">Skip lesson text</a>
         {showCharacters || showPinyin || showEnglish ? (
           <div className="space-y-6 sm:space-y-8">
             {story.tokenizedSections.map((section, index) => (
-              <section key={index} id={`section-${index + 1}`} data-reader-section={index} className="scroll-mt-24 space-y-2 border-border/70 not-first:border-t not-first:pt-6 sm:not-first:pt-8">
+              <section key={index} id={`section-${index + 1}`} data-reader-section={index} className="scroll-mt-36 space-y-2 border-border/70 not-first:border-t not-first:pt-6 sm:not-first:pt-8">
                 {localPreferences.plainText ? (
                   <>
                     {showCharacters ? <p lang="zh-Hans" className={cn("wrap-anywhere font-reading", localPreferences.largeText ? "text-4xl" : "text-2xl", localPreferences.extraSpacing ? "leading-loose" : "leading-relaxed")}>{section.hanzi}</p> : null}
@@ -244,7 +247,7 @@ type WordSheetState = {
   onOpenChange: (open: boolean) => void;
 };
 
-export function ReaderBottomToolbar({
+function ReaderToolbar({
   userId,
   story,
   placement,
@@ -258,9 +261,7 @@ export function ReaderBottomToolbar({
 }: ReaderDisplayPreferences & {
   userId?: string;
   story: ReaderStory;
-  placement: "fixed" | "static";
-  /** Compatibility with the shared Infinite feed toolbar. */
-  roundedTop?: boolean;
+  placement: "sticky" | "static";
   wordSheet?: WordSheetState;
 }) {
   const [openForStory, setOpenForStory] = useState<string | null>(null);
@@ -274,15 +275,15 @@ export function ReaderBottomToolbar({
   return (
     <>
       <div className={cn(
-        "flex justify-center px-3",
-        placement === "fixed"
-          ? "pointer-events-none fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-35"
+        "flex",
+        placement === "sticky"
+          ? "sticky top-14 z-30 -mt-3 bg-background py-2 md:top-16"
           : "mt-3 shrink-0 self-center",
       )}>
         <div
           role="group"
           aria-label="Reading settings"
-          className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-0.5 rounded-2xl border border-border bg-surface/95 p-1 shadow-float backdrop-blur-sm min-[350px]:rounded-full sm:gap-1"
+          className="flex max-w-full flex-wrap items-center gap-1"
         >
           <ToolbarToggle
             icon={<BookOpenText />}
@@ -322,38 +323,5 @@ export function ReaderBottomToolbar({
         />
       ) : null}
     </>
-  );
-}
-
-function ToolbarToggle({
-  icon,
-  label,
-  active,
-  onClick,
-  disabled = false,
-  opensDialog = false,
-}: {
-  icon: ReactNode;
-  label: string;
-  active: boolean;
-  onClick: () => void;
-  disabled?: boolean;
-  opensDialog?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      aria-haspopup={opensDialog ? "dialog" : undefined}
-      disabled={disabled}
-      onClick={onClick}
-      className={cn(
-        "inline-flex min-h-9 min-w-9 touch-manipulation items-center justify-center gap-1 rounded-full px-2 text-xs font-medium transition-colors disabled:opacity-50 sm:gap-1.5 sm:px-3 sm:text-sm [&_svg]:size-3.5 sm:[&_svg]:size-4",
-        active ? "bg-accent text-accent-foreground hover:bg-accent/80" : "text-muted-foreground hover:bg-muted hover:text-foreground",
-      )}
-    >
-      <span aria-hidden="true">{icon}</span>
-      {label}
-    </button>
   );
 }

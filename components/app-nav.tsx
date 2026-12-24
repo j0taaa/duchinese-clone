@@ -25,17 +25,17 @@ export function NavLinks({
         {items.map((item) => {
           const isActive = item.key === active;
           return (
-            <li key={item.key} className="flex flex-1">
+            <li key={item.key} className="flex min-w-0 flex-1">
               <Link
                 href={item.href}
                 prefetch={false}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
-                  "flex flex-1 flex-col items-center justify-center gap-1 text-[0.7rem] font-medium transition-colors [&_svg]:size-5",
+                  "flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[clamp(0.61rem,2.9vw,0.72rem)] font-medium transition-colors [&_svg]:size-5",
                   isActive ? "text-primary" : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                <span
+                <span aria-hidden="true"
                   className={cn(
                     "flex h-7 w-12 items-center justify-center rounded-full text-base transition-colors",
                     isActive && "bg-accent",
@@ -53,7 +53,7 @@ export function NavLinks({
   }
 
   return (
-    <ul className="flex items-center gap-0.5 rounded-full bg-muted/70 p-1">
+    <ul className="flex items-center gap-1">
       {items.map((item) => {
         const isActive = item.key === active;
         return (
@@ -65,11 +65,11 @@ export function NavLinks({
               className={cn(
                 "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-sm lg:px-3.5 font-medium transition-all [&_svg]:size-4",
                 isActive
-                  ? "bg-surface text-foreground shadow-card"
+                  ? "bg-accent text-accent-foreground"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              <span className={cn("inline-flex", isActive && "text-primary")}>{item.icon}</span>
+              <span aria-hidden="true" className={cn("inline-flex", isActive && "text-primary")}>{item.icon}</span>
               {item.label}
             </Link>
           </li>

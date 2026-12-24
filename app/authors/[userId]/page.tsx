@@ -103,7 +103,7 @@ export default async function AuthorProfilePage({ params }: AuthorPageProps) {
           {authorSeries.length ? (
             <section>
               <SectionHeader title="Series" />
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
                 {authorSeries.map((series) => (
                   <SeriesCard
                     key={series.slug}
@@ -122,7 +122,7 @@ export default async function AuthorProfilePage({ params }: AuthorPageProps) {
           {standalone.length ? (
             <section>
               <SectionHeader title={authorSeries.length > 0 ? "Standalone lessons" : "Public lessons"} />
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
                 {standalone.map((story) => (
                   <StoryCard
                     key={story.id}

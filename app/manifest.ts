@@ -8,8 +8,8 @@ export default function manifest(): MetadataRoute.Manifest {
       "Chinese reading practice with graded stories, series, vocabulary tracking, and AI-generated lessons.",
     start_url: "/",
     display: "standalone",
-    background_color: "#faf7f2",
-    theme_color: "#faf7f2",
+    background_color: "#f7f8fa",
+    theme_color: "#f7f8fa",
     orientation: "portrait",
     icons: [
       {
