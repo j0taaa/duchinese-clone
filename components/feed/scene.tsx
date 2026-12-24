@@ -18,6 +18,8 @@ type SceneProps = {
   prefs: { showPinyin: boolean; showEnglish: boolean };
   onUpdate: (cue: Cue) => void;
   onLookup: (word: string) => void;
+  onFinish: () => void;
+  loadFailed: boolean;
   onMove: (step: number) => void;
   hasPrevious: boolean;
   hasNext: boolean;
@@ -36,6 +38,12 @@ function transcript(lesson: Lesson, cue: Cue) {
     if (state.ending !== undefined) indexes.push(state.ending);
   }
   return indexes;
+}
+
+// The sheet is portaled and mounts separately from the slide.
+function Transcript({ id, enabled, children }: { id: string; enabled: boolean; children: React.ReactNode }) {
+  const ref = useReadingProgress(id, enabled);
+  return <div ref={ref} className="space-y-6 overflow-auto overscroll-contain pb-5">{children}</div>;
 }
 
 export function FeedScene(props: SceneProps) {
@@ -57,7 +65,9 @@ export function FeedScene(props: SceneProps) {
     props.onLookup(token.text);
   }
   const { prompt, choices, reply, ending, finished } = turn(lesson, cue);
-  const progress = useReadingProgress(lesson.id, Boolean(userId && active));
+  const visible = active && !open && !selected;
+  const progress = useReadingProgress(lesson.id, Boolean(userId && visible), visible ? props.onFinish : undefined);
+  const lines = open ? transcript(lesson, cue) : [];
   const answered = reply !== undefined;
   const endIndex = ending ?? (answered ? reply + 1 : prompt);
   const Avatar = lesson.slug === "breakfast-hotline" ? Dog : lesson.slug === "night-shift-group" ? BriefcaseBusiness : MessageCircle;
@@ -65,9 +75,11 @@ export function FeedScene(props: SceneProps) {
 
   function showLine(index: number, kind = "", inReader = false) {
     const section = lesson.sections[index];
+    const last = inReader ? index === lines.at(-1) : finished && endIndex === index;
+    const explicit = !inReader && (cue.part > 0 || answered);
     return (
       <div key={index} data-reader-section={index}
-        data-feed-end={!inReader && finished && endIndex === index || undefined} className={kind}>
+        data-feed-end={last ? (explicit ? "explicit" : "passive") : undefined} className={kind}>
         <ReaderTokenLine tokens={section.tokens} sectionIndex={index} showCharacters
           showPinyin={prefs.showPinyin} handlers={{
             activeWord: selected, selectedWord: selected, onPreviewWord: () => {},
@@ -178,19 +190,19 @@ export function FeedScene(props: SceneProps) {
         <button onClick={() => setOpen(true)}><BookOpen size={17} /> Read all</button>
         <button disabled={!props.hasPrevious} aria-label="Previous lesson" onClick={() => onMove(-1)}><ArrowUp size={18} /></button>
         <button aria-label="Next lesson" disabled={!props.hasNext} onClick={() => onMove(1)}>
-          Next {props.hasNext ? <ArrowDown size={18} /> : <Loader2 className="size-4 animate-spin" />}
+          Next {props.hasNext || props.loadFailed ? <ArrowDown size={18} /> : <Loader2 className="size-4 animate-spin" />}
         </button>
       </footer>
       <Sheet open={active && open} onOpenChange={setOpen}>
         <SheetContent side="bottom" className="mx-auto max-h-[86dvh] max-w-2xl rounded-t-2xl px-5 pb-8 pt-5">
           <SheetTitle className="pr-10">{lesson.label}</SheetTitle>
-          <div className="space-y-6 overflow-auto overscroll-contain pb-5">
+          <Transcript id={lesson.id} enabled={Boolean(userId && open && active && !selected)}>
             {lesson.rounds > cue.answers.length && <p className="text-sm text-muted-foreground">Your choices so far, with one possible ending.</p>}
-            {transcript(lesson, cue).map(i => showLine(i, "", true))}
+            {lines.map(i => showLine(i, "", true))}
             <Link href={"/stories/" + lesson.slug} prefetch={false} className="inline-flex items-center gap-2 font-medium text-primary">
               Open {lesson.rounds ? "original " : ""}reader <ArrowUpRight size={18} />
             </Link>
-          </div>
+          </Transcript>
         </SheetContent>
       </Sheet>
       <WordSheet open={active && !!selected} onOpenChange={visible => { if (!visible) setSelected(null); }}

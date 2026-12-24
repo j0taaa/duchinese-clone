@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { FeedScene } from "@/components/feed/scene";
 import { saveReaderPreference, useReaderPreferences } from "@/components/reader/preferences";
-import { bookmark, remember, restore, savedCue, sceneKey, turn, type Cue, type History, type Lesson } from "@/lib/feed/model";
+import { bookmark, remember, restore, savedCue, sceneKey, type Cue, type History, type Lesson } from "@/lib/feed/model";
 import { hskLevelValues, type HskLevel } from "@/lib/stories";
 import "./feed/feed.css";
 
@@ -110,7 +110,8 @@ export function InfiniteFeed({ initialLevel: level, initial, userId, history, sn
     const prev = lastEntered.current;
     if (prev?.id === currentId) return;
     const h = memory.current;
-    if (prev && !prev.engaged && Date.now() - prev.time < 2500 && !h.liked.includes(prev.id)) {
+    if (prev && !prev.engaged && (savedCue(h, prev.id) ||
+      (Date.now() - prev.time < 2500 && !h.liked.includes(prev.id)))) {
       h.skipped = remember(h.skipped, prev.id, 6);
     }
     h.recent = remember(h.recent, currentId, 32);
@@ -124,9 +125,16 @@ export function InfiniteFeed({ initialLevel: level, initial, userId, history, sn
     if (lastEntered.current) lastEntered.current.engaged = true;
     h.liked = remember(h.liked, cue.id, 6);
     h.skipped = h.skipped.filter(id => id !== cue.id);
-    bookmark(h, cue, turn(current.lesson, cue).finished);
+    // Keep the last section until the reader has actually seen its ending.
+    bookmark(h, cue, cue.part === 0 && !cue.answers.length);
     saveHistory(key, h);
     setItems(old => old.map(item => item.key === active ? { ...item, cue } : item));
+  }
+
+  function finish() {
+    if (!current || !savedCue(memory.current, current.lesson.id)) return;
+    bookmark(memory.current, current.cue, true);
+    saveHistory(key, memory.current);
   }
 
   function lookup(word: string) {
@@ -233,7 +241,7 @@ export function InfiniteFeed({ initialLevel: level, initial, userId, history, sn
               key={item.key + item.lesson.id} aria-label={item.lesson.label} inert={item.key !== active}>
               {Math.abs(item.key - active) <= 1 && (
                 <FeedScene lesson={item.lesson} cue={item.cue} active={item.key === active} userId={userId} prefs={prefs}
-                  onUpdate={update} onLookup={lookup} onMove={move} hasPrevious={item.key > firstKey}
+                  onUpdate={update} onFinish={finish} loadFailed={canRetry} onLookup={lookup} onMove={move} hasPrevious={item.key > firstKey}
                   hasNext={item.key < lastKey} following={following} onFollow={followEpisode}
                   episodeError={episodeError} resumed={!!savedCue(history, item.lesson.id)} />
               )}

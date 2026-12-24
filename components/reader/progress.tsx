@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
@@ -16,13 +16,15 @@ async function report(storyId: string, progress: { sectionIndex: number; complet
 }
 
 /** Register only displayed sections, including the last chunk of each split Infinite section. */
-export function useReadingProgress(storyId: string, enabled: boolean) {
+export function useReadingProgress(storyId: string, enabled: boolean, onEnd?: () => void) {
+  const reachedEnd = useEffectEvent(() => onEnd?.());
+  const observeEnd = !!onEnd;
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const root = ref.current;
-    if (!enabled || !root || !("IntersectionObserver" in window)) return;
-    const reported = new Set<number>();
+    if ((!enabled && !observeEnd) || !root || !("IntersectionObserver" in window)) return;
+    const reported = new WeakSet<Element>();
     const timers = new Map<Element, number>();
 
     function cancel(element: Element) {
@@ -35,12 +37,20 @@ export function useReadingProgress(storyId: string, enabled: boolean) {
         const element = entry.target;
         const sectionIndex = Number(element.getAttribute("data-reader-section"));
         cancel(element);
-        if (!entry.isIntersecting || entry.intersectionRatio < 0.35 || reported.has(sectionIndex)) continue;
-        timers.set(element, window.setTimeout(() => {
-          if (!element.isConnected || document.hidden || reported.has(sectionIndex)) return;
-          reported.add(sectionIndex);
-          void report(storyId, { sectionIndex, completed: element.hasAttribute("data-feed-end") || undefined }).catch(() => reported.delete(sectionIndex));
-        }, 1200));
+        if (!entry.isIntersecting || entry.intersectionRatio < 0.35 || reported.has(element)) continue;
+        const completed = element.hasAttribute("data-feed-end");
+        if (!enabled && !completed) continue;
+        function record() {
+          if (!element.isConnected || document.hidden || reported.has(element)) return;
+          reported.add(element);
+          if (completed) reachedEnd();
+          if (enabled) void report(storyId, { sectionIndex, completed: completed || undefined })
+            .catch(() => reported.delete(element));
+        }
+        // An explicit last choice or Continue already supplies intent. Passive
+        // impressions, including the transcript, still require reading time.
+        if (element.getAttribute("data-feed-end") === "explicit") record();
+        else timers.set(element, window.setTimeout(record, 1200));
       }
     }, { threshold: 0.35 });
 
@@ -66,7 +76,7 @@ export function useReadingProgress(storyId: string, enabled: boolean) {
       mutations.disconnect();
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [storyId, enabled]);
+  }, [storyId, enabled, observeEnd]);
 
   return ref;
 }

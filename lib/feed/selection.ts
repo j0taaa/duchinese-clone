@@ -72,7 +72,7 @@ export function selectBatch(
   const focus = new Set(rows.filter(row => history.focus?.some(word => row.excerpt.includes(word))).map(row => row.id));
   const chosen: string[] = [];
   if (resume) {
-    const saved = [history.cue, ...(history.paused ?? [])].find(cue => cue && profiles.has(cue.id));
+    const saved = [history.cue, ...(history.paused ?? [])].find(cue => cue && !history.skipped.includes(cue.id) && profiles.has(cue.id));
     if (saved) chosen.push(saved.id);
   }
   while (chosen.length < count) {

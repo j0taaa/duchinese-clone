@@ -73,24 +73,44 @@ export async function loadFeed(level: HskLevel, history: History, userId?: strin
   // unpublished lessons and later private episodes must stay out of this feed.
   const where = { ...visibleStoriesWhere(), hskLevel: level };
   try {
-    const rows = await prisma.story.findMany({ where, select: catalogFields, orderBy: { createdAt: "desc" }, take: 400 });
+    // Bound ranking work without making an older bookmark or a sequel
+    // disappear when the recent public catalog fills up.
+    const rows = await prisma.story.findMany({
+      where, select: catalogFields, orderBy: [{ isSeeded: "desc" }, { createdAt: "desc" }, { id: "asc" }], take: 400,
+    });
+    const full = rows.length === 400;
+    if (full) {
+      const missing = [nextOf, history.cue?.id, ...(history.paused ?? []).map(c => c.id)]
+        .filter((id): id is string => !!id && !rows.some(r => r.id === id));
+      if (missing.length) rows.push(...await prisma.story.findMany({
+        where: { ...where, id: { in: missing } }, select: catalogFields,
+      }));
+    }
+    async function sequel(id: string) {
+      const row = rows.find(r => r.id === id);
+      if (!row?.seriesGroupSlug || !row.seriesEpisode || row.isSeeded) return;
+      const seriesGroupSlug = row.seriesGroupSlug;
+      const seriesEpisode = row.seriesEpisode + 1;
+      const found = rows.find(r => r.seriesGroupSlug === seriesGroupSlug && r.seriesEpisode === seriesEpisode);
+      if (found || !full) return found?.id;
+      const older = await prisma.story.findFirst({
+        where: { ...where, seriesGroupSlug, seriesEpisode }, select: catalogFields,
+      });
+      if (older) rows.push(older);
+      return older?.id;
+    }
+    const next = nextOf && await sequel(nextOf);
     const completed = new Set(userId ? (await prisma.storyRead.findMany({
       where: { userId, completedAt: { not: null }, storyId: { in: rows.map(r => r.id) } }, select: { storyId: true },
     })).map(r => r.storyId) : []);
-    function sequel(id: string) {
-      const row = rows.find(r => r.id === id);
-      if (!row?.seriesGroupSlug || !row.seriesEpisode || row.isSeeded) return;
-      const number = row.seriesEpisode + 1;
-      return rows.find(r => r.seriesGroupSlug === row.seriesGroupSlug && r.seriesEpisode === number)?.id;
-    }
-    const next = nextOf && sequel(nextOf);
     const ids = nextOf ? (next ? [next] : []) : selectBatch(rows, history, ahead, completed, 2, resume);
     const stories = await prisma.story.findMany({
       where: { ...where, id: { in: ids } }, include: { author: { select: { name: true } } },
     });
-    return ids.flatMap(id => {
+    const following = await Promise.all(ids.map(sequel));
+    return ids.flatMap((id, index) => {
       const story = stories.find(s => s.id === id);
-      return story ? [lesson(mapStory(story), history, completed, sequel(id))] : [];
+      return story ? [lesson(mapStory(story), history, completed, following[index])] : [];
     });
   } catch (error) {
     if (userId || nextOf || !isDatabaseUnavailable(error)) throw error;

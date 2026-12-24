@@ -162,3 +162,21 @@ test("completing a second story returns to the first saved decision", async () =
   assert.equal(h.paused?.length, 3);
   assert.equal(savedCue(h, "a"), undefined);
 });
+
+test("skipping a resumed scene stops it from being pinned on every visit", async () => {
+  const { selectBatch } = await import("@/lib/feed/selection");
+  const rows = seedStories.filter(s => s.hskLevel === "1")
+    .map(s => ({ ...s, id: s.slug, isSeeded: true, seriesGroupSlug: null, seriesEpisode: null }));
+  const id = "breakfast-hotline";
+  const memory = { recent: [id], liked: [id], skipped: [id], cue: { id, part: 2, answers: [1, 0] } };
+  assert.notEqual(selectBatch(rows, memory, [], new Set(), 1, true)[0], id);
+  assert.equal(selectBatch(rows, { ...memory, skipped: [] }, [], new Set(), 1, true)[0], id);
+});
+
+test("feed allows ordinary prefetches, limits bursts and refills independently", async () => {
+  const { allowFeedRequest } = await import("@/lib/feed/budget");
+  for (let i = 0; i < 40; i++) assert.equal(allowFeedRequest("a", 100), true);
+  assert.equal(allowFeedRequest("a", 101), false);
+  assert.equal(allowFeedRequest("b", 101), true);
+  assert.equal(allowFeedRequest("a", 300), true);
+});

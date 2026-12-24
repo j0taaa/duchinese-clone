@@ -106,6 +106,11 @@ test("interactive feed resumes a public branch, respects unpublishing and requir
     }});
     ids.push(s.id);
   }
+  // The older public series and the starter episodes must survive catalog rotation.
+  await prisma.story.createMany({data:Array.from({length:401},(_,i) => ({
+    ...seedStories[0], slug:owner+"-new-"+i, authorUserId:owner, visibility:"public_user" as const,
+  }))});
+  assert.ok((await loadFeed("1",memory,owner))[0].rounds >= 4);
   const resume = (id:string) => loadFeed("1",{...memory,cue:{id,part:1,answers:[]}},owner,[],true);
   assert.equal((await resume(ids[0]))[0].nextId,ids[1]);
   const [second] = await loadFeed("1",memory,owner,[],false,ids[0]);
