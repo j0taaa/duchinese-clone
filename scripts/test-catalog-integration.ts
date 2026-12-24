@@ -77,3 +77,42 @@ test("public and private libraries, feed selection, seed refresh and ownership",
   assert.equal(await getAccessibleStoryBySlug(published.slug, reader), null);
   assert.ok((await findFeedLesson({ ...continuous, userId: owner, excludeIds: recent }))?.story.isSeeded);
 });
+
+test("interactive feed resumes a public branch, respects unpublishing and requires explicit series continuation", {
+  skip: !process.env.TEST_DATABASE_URL,
+}, async t => {
+  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+  const { prisma } = await import("@/lib/prisma");
+  const { loadFeed } = await import("@/lib/feed/server");
+  const { seedStories } = await import("@/lib/seed-stories");
+  const { markStoryRead } = await import("@/lib/story-progress");
+  const owner = randomUUID();
+  const memory = { recent: [], liked: [], skipped: [] };
+  await prisma.user.create({ data: {id:owner,name:"Test",email:owner+"@example.test"} });
+  t.after(async () => {
+    await prisma.story.deleteMany({where:{authorUserId:owner}});
+    await prisma.user.delete({where:{id:owner}});
+    await prisma.$disconnect();
+  });
+  const [first] = await loadFeed("1",memory,owner);
+  assert.ok(first.rounds >= 4);
+  const altIndex = first.sections.length - 2;
+  assert.ok(await markStoryRead(owner,first.id,{sectionIndex:altIndex}));
+  const ids: string[] = [];
+  for (const seriesEpisode of [1,2,3]) {
+    const s=await prisma.story.create({data:{
+      ...seedStories[0], slug:owner+seriesEpisode, authorUserId:owner,seriesEpisode,seriesGroupSlug:owner,
+      visibility:seriesEpisode===3?"private_user":"public_user",
+    }});
+    ids.push(s.id);
+  }
+  const resume = (id:string) => loadFeed("1",{...memory,cue:{id,part:1,answers:[]}},owner,[],true);
+  assert.equal((await resume(ids[0]))[0].nextId,ids[1]);
+  const [second] = await loadFeed("1",memory,owner,[],false,ids[0]);
+  assert.equal(second.id,ids[1]);
+  assert.equal(second.nextId,undefined);
+  assert.ok(!(await resume(ids[2])).some(item=>item.id===ids[2]));
+  await prisma.story.update({where:{id:ids[1]},data:{visibility:"private_user"}});
+  assert.deepEqual(await loadFeed("1",memory,owner,[],false,ids[0]),[]);
+  assert.ok(!(await resume(ids[1])).some(item=>item.id===ids[1]));
+});

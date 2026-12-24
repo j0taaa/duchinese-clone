@@ -1,3 +1,4 @@
+import { readingSections } from "@/lib/feed/episodes";
 import { z } from "zod";
 
 import { tokenizeChineseTextWithPinyin } from "@/lib/dictionary";
@@ -38,9 +39,9 @@ export async function POST(request: Request) {
   if (input.action === "save") {
     const story = await prisma.story.findFirst({
       where: { id: input.storyId, ...visibleStoriesWhere(userId) },
-      select: { sections: true },
+      select: { sections: true, isSeeded: true, slug: true },
     });
-    const section = story && storySectionsSchema.parse(story.sections)[input.section];
+    const section = story && readingSections(story, storySectionsSchema.parse(story.sections))[input.section];
     if (!section) return new Response(null, { status: 404 });
     const token = tokenizeChineseTextWithPinyin(section.hanzi, section.pinyin)[input.index];
     if (!token?.interactive || token.text !== input.word || !token.pinyin || !token.definition) {

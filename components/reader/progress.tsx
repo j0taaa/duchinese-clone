@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
-async function report(storyId: string, progress: { sectionIndex: number } | { completed: true }) {
+async function report(storyId: string, progress: { sectionIndex: number; completed?: boolean } | { completed: true }) {
   const response = await fetch("/api/stories/read", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -39,7 +39,7 @@ export function useReadingProgress(storyId: string, enabled: boolean) {
         timers.set(element, window.setTimeout(() => {
           if (!element.isConnected || document.hidden || reported.has(sectionIndex)) return;
           reported.add(sectionIndex);
-          void report(storyId, { sectionIndex }).catch(() => reported.delete(sectionIndex));
+          void report(storyId, { sectionIndex, completed: element.hasAttribute("data-feed-end") || undefined }).catch(() => reported.delete(sectionIndex));
         }, 1200));
       }
     }, { threshold: 0.35 });

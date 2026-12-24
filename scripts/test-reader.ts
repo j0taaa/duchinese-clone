@@ -100,3 +100,48 @@ test("every conversation offers different responses and complete reading help", 
     }
   }
 });
+
+test("all feed paths, including non-default endings, resolve to the expected text", async () => {
+  const { episodes, readingEdition, otherRoute } = await import("@/lib/feed/episodes");
+  const { turn } = await import("@/lib/feed/model");
+  assert.deepEqual(new Set(episodes.filter(e => e.rounds.length >= 4).map(e => e.level)), new Set(["1","2","3","4","5","6"]));
+  for (const e of episodes) {
+    const lines = [...readingEdition(e), ...otherRoute(e)];
+    for (const {hanzi, pinyin, english} of lines) {
+      assert.ok(english.trim());
+      assert.equal(alignPinyin(hanzi, pinyin).length, hanzi.match(/\p{Script=Han}/gu)?.length, hanzi);
+    }
+    for (let path = 0; path < 2 ** e.rounds.length; path++) {
+      const answers: number[] = [];
+      for (const [part, round] of e.rounds.entries()) {
+        const lesson = { rounds:e.rounds.length, callback:!!e.ending } as import("@/lib/feed/model").Lesson;
+        const cue = { id:e.slug, part, answers };
+        const pending = turn(lesson,cue);
+        assert.equal(pending.finished, false);
+        assert.equal(lines[pending.prompt].hanzi, round[0][0]);
+        const pick = (path >> part) & 1;
+        answers.push(pick);
+        const result = turn(lesson, cue);
+        assert.equal(lines[result.reply].hanzi, round[pick * 2 + 1][0]);
+        assert.equal(lines[result.reply + 1].hanzi, round[pick * 2 + 2][0]);
+        assert.equal(result.finished,part === e.rounds.length - 1);
+        if (result.finished && e.ending) assert.equal(lines[result.ending!].hanzi, e.ending[answers[0]][0]);
+      }
+    }
+  }
+});
+
+test("feed diversity separates similar plots and cycles through fresh posts before replay", async () => {
+  const { profile, selectBatch, similarity } = await import("@/lib/feed/selection");
+  const rows = seedStories.map(s => ({...s, id:s.slug, isSeeded:true, seriesGroupSlug:null, seriesEpisode:null}));
+  const story = (slug:string) => rows.find(s => s.slug === slug)!;
+  const train = story("tomorrows-message"), lift = story("the-wrong-floor"), bowl = story("one-more-bowl");
+  assert.ok(similarity(profile(train),profile(lift)) > similarity(profile(train), profile(bowl)));
+  const memory = { recent:[train.id], liked:[], skipped:[] };
+  assert.deepEqual(selectBatch([train,lift,bowl],memory,[],new Set(),2,false,()=>.5),[bowl.id,lift.id]);
+  const pool = rows.filter(s => s.hskLevel==="1");
+  const order=selectBatch(pool,{...memory,recent:[]},[],new Set(),pool.length,false,()=>.5);
+  assert.equal(order[0],"breakfast-hotline");
+  assert.equal(new Set(order).size,pool.length);
+  assert.equal(selectBatch(pool,{...memory,recent:order},[],new Set(),1,false,()=>.5)[0],order[0]);
+});

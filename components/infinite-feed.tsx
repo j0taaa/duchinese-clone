@@ -1,152 +1,126 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ArrowUpRight, ChevronDown, Loader2, RotateCcw } from "lucide-react";
-import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-
-import { ReaderActivity } from "@/components/reader-activity";
-import { ReaderContent } from "@/components/reader-content";
+import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { ChevronDown, Loader2 } from "lucide-react";
+import { FeedScene } from "@/components/feed/scene";
 import { saveReaderPreference, useReaderPreferences } from "@/components/reader/preferences";
-import { Button } from "@/components/ui/button";
-import { HskBadge } from "@/components/hsk-badge";
-import type { ReaderStory } from "@/lib/dictionary";
+import { remember, restore, sceneKey, turn, type Cue, type History, type Lesson } from "@/lib/feed/model";
 import { hskLevelValues, type HskLevel } from "@/lib/stories";
-import { conversations, type Conversation, type Line } from "@/shared/conversations";
-import { addStory, emptyFeed } from "@/shared/feed";
+import "./feed/feed.css";
 
-const levelKey = "hanzilane:infinite-hsk-level";
-function remember(name: string, value: string) {
-  try {
-    document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=31536000; SameSite=Lax`;
-  } catch {
-    // The feed also works in browsers that block storage.
-  }
-}
-
-type Display = { showPinyin: boolean; showEnglish: boolean };
-
-function ChatLine({ line, display }: { line: Line; display: Display }) {
-  return (
-    <span className="block space-y-1 text-left">
-      <span lang="zh-Hans" className="block font-reading text-xl sm:text-2xl">{line[0]}</span>
-      {display.showPinyin && <span lang="zh-Latn-pinyin" className="block text-sm text-ink-soft">{line[1]}</span>}
-      {display.showEnglish && <span className="block text-sm text-muted-foreground">{line[2]}</span>}
-    </span>
-  );
-}
-
-function Chat({ chat, display }: { chat: Conversation; display: Display }) {
-  const [answer, setAnswer] = useState<number | null>(null);
-  const incoming = "w-fit max-w-[92%] rounded-2xl rounded-bl-sm bg-muted px-4 py-3";
-  return (
-    <div className="flex h-full flex-col px-1">
-      <h2 className="flex min-h-11 shrink-0 items-center pr-24 text-xl font-semibold tracking-tight">{chat.scene}</h2>
-      <div className="my-auto space-y-4 overflow-y-auto px-1 py-4">
-        <div className={incoming}><ChatLine line={chat.prompt} display={display} /></div>
-        {answer === null ? (
-          <div className="space-y-2 pt-2">
-            <p className="text-right text-sm text-muted-foreground">Your reply</p>
-            {chat.options.map(([reply], index) => (
-              <button key={index} type="button" onClick={() => setAnswer(index)}
-                className="ml-auto block max-w-[92%] rounded-2xl rounded-br-sm border border-primary/30 px-4 py-3 transition-colors hover:bg-accent">
-                <ChatLine line={reply} display={display} />
-              </button>
-            ))}
-          </div>
-        ) : (
-          <div aria-live="polite" className="space-y-4">
-            <div className="ml-auto w-fit max-w-[92%] animate-fade-up rounded-2xl rounded-br-sm bg-accent px-4 py-3">
-              <ChatLine line={chat.options[answer][0]} display={display} />
-            </div>
-            <div className={incoming + " animate-fade-up motion-safe:[animation-delay:180ms]"}>
-              <ChatLine line={chat.options[answer][1]} display={display} />
-            </div>
-            <button onClick={() => setAnswer(null)} className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-              <RotateCcw className="size-4" /> Try another reply
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-type FeedProps = {
+type Props = {
   userId?: string;
   initialLevel: HskLevel;
-  initialStory: ReaderStory | null;
-  completed?: boolean;
+  initial: Lesson[];
+  history: History;
   restoreLegacyLevel: boolean;
 };
+type Item = { key: number; lesson: Lesson; cue: Cue };
+const levelKey = "hanzilane:infinite-hsk-level";
 
-export function InfiniteFeed(props: FeedProps) {
-  const [level, setLevel] = useState(props.initialLevel);
-
-  function chooseLevel(next: HskLevel) {
-    setLevel(next);
-    remember("hanzi-level", next);
-    try { localStorage.setItem(levelKey, next); } catch {}
-    const url = new URL(window.location.href);
-    url.searchParams.set("hsk", next);
-    window.history.replaceState(null, "", url);
-  }
-
-  useEffect(() => {
-    if (props.restoreLegacyLevel) {
-      let stored = null;
-      try { stored = localStorage.getItem(levelKey); } catch {}
-      const previous = hskLevelValues.find((value) => value === stored);
-      if (previous) {
-        const timer = setTimeout(() => chooseLevel(previous), 0);
-        return () => clearTimeout(timer);
-      }
-    }
-    remember("hanzi-level", props.initialLevel);
-  }, [props.initialLevel, props.restoreLegacyLevel]);
-
-  return (
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card px-3 shadow-card sm:px-6">
-      <label className="absolute top-2 right-4 z-10 inline-flex h-11 items-center rounded-full focus-within:ring-2 focus-within:ring-ring sm:right-7">
-        <HskBadge level={level} className="h-9 pr-7 pl-3 text-sm" />
-        <ChevronDown aria-hidden="true" className="absolute right-2 size-4" />
-        <select aria-label="Reading level" value={level} onChange={(event) => chooseLevel(event.target.value as HskLevel)}
-          className="absolute inset-0 w-full cursor-pointer opacity-0">
-          {hskLevelValues.map((hsk) => <option key={hsk} value={hsk}>HSK {hsk}</option>)}
-        </select>
-      </label>
-      <Stream key={level} {...props} level={level} />
-    </div>
-  );
+function cookie(name: string, value: string) {
+  try {
+    document.cookie = name + "=" + encodeURIComponent(value) + "; Path=/; Max-Age=31536000; SameSite=Lax";
+  } catch { /* Reading works without persistent storage. */ }
 }
 
-function Stream({ initialStory, initialLevel, userId, completed, level }: FeedProps & { level: HskLevel }) {
-  const [feed, setFeed] = useState(() => {
-    const empty = emptyFeed<ReaderStory>();
-    return initialStory && level === initialLevel ? addStory(empty, initialStory, completed) : empty;
-  });
+function saveHistory(key: string, history: History) {
+  // Only a compact, level-specific set of public story IDs goes to SSR. The
+  // larger replay window and recently looked-up terms remain on this device.
+  try { localStorage.setItem(key, JSON.stringify(history)); } catch {}
+  const brief = { recent: history.recent.slice(-8), cue: history.cue,
+    liked: history.liked.slice(-2), skipped: history.skipped.slice(-2) };
+  while (brief.recent.length && encodeURIComponent(JSON.stringify(brief)).length > 850) brief.recent.shift();
+  cookie(key, JSON.stringify(brief));
+}
+
+function mergeHistory(key: string, server: History): History {
+  try {
+    const old = JSON.parse(localStorage.getItem(key) || "null") as History | null;
+    if (old && Array.isArray(old.recent) && old.recent.at(-1) === server.recent.at(-1)) {
+      const valid = (ids: string[], max: number) => ids.filter(id => /^[a-zA-Z0-9_-]{1,128}$/.test(id)).slice(-max);
+      return { ...server, recent: valid(old.recent, 32), liked: valid(old.liked, 6), skipped: valid(old.skipped, 6),
+        focus: old.focus?.filter(t => /^\p{Script=Han}{1,10}$/u.test(t)).slice(-5) };
+    }
+  } catch {}
+  return server;
+}
+
+export function InfiniteFeed({ initialLevel: level, initial, userId, history, restoreLegacyLevel }: Props) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [items, setItems] = useState<Item[]>(() => initial.map((lesson, key) =>
+    ({ key, lesson, cue: restore(lesson, history.cue) })));
   const [active, setActive] = useState(0);
-  function markCompleted(id: string) {
-    setFeed((previous) => ({
-      ...previous,
-      items: previous.items.map((item) => "story" in item && item.story.id === id
-        ? { ...item, completed: true } : item),
-    }));
-  }
   const [error, setError] = useState(false);
+  const [following, setFollowing] = useState(false);
+  const [episodeError, setEpisodeError] = useState(false);
   const port = useRef<HTMLDivElement>(null);
-  const display = useReaderPreferences(true);
-  const firstKey = feed.items[0]?.key ?? 0;
-  const lastKey = feed.items.at(-1)?.key ?? -1;
+  const memory = useRef(history);
+  const lastEntered = useRef<{ id: string; time: number; engaged: boolean } | null>(null);
+  const prefs = useReaderPreferences(true);
+  const key = sceneKey(level, userId);
+  const firstKey = items[0]?.key ?? 0;
+  const lastKey = items.at(-1)?.key ?? -1;
+  const current = items[active - firstKey];
+  const currentId = current?.lesson.id;
+  const nextKey = useRef(initial.length);
   const previousFirst = useRef(firstKey);
-  const current = feed.items[active - firstKey];
-  const currentId = current && "story" in current ? current.story.id : null;
-  const prefetch = lastKey - active < 2;
+
+  function chooseLevel(value: string) {
+    cookie("hanzi-level", value);
+    try { localStorage.setItem(levelKey, value); } catch {}
+    startTransition(() => router.replace("/?hsk=" + value, { scroll: false }));
+  }
 
   useEffect(() => {
-    if (currentId) remember("hanzi-last-" + level, currentId);
-  }, [currentId, level]);
+    memory.current = { ...mergeHistory(key, history) };
+    if (restoreLegacyLevel) {
+      let stored: string | null = null;
+      try { stored = localStorage.getItem(levelKey); } catch {}
+      const old = hskLevelValues.find(l => l === stored);
+      if (old && old !== level) {
+        router.replace("/?hsk=" + old, { scroll: false });
+        return;
+      }
+    }
+    cookie("hanzi-level", level);
+    try { localStorage.setItem(levelKey, level); } catch {}
+  }, [key, history, level, restoreLegacyLevel, router]);
 
-  // Remove old DOM nodes without losing the current snap target.
+  useEffect(() => {
+    if (!currentId) return;
+    const prev = lastEntered.current;
+    if (prev?.id === currentId) return;
+    const h = memory.current;
+    if (prev && !prev.engaged && Date.now() - prev.time < 2500 && !h.liked.includes(prev.id)) {
+      h.skipped = remember(h.skipped, prev.id, 6);
+    }
+    h.recent = remember(h.recent, currentId, 32);
+    lastEntered.current = { id: currentId, time: Date.now(), engaged: false };
+    saveHistory(key, h);
+  }, [key, currentId]);
+
+  function update(cue: Cue) {
+    if (!current || cue.id !== currentId) return;
+    const h = memory.current;
+    if (lastEntered.current) lastEntered.current.engaged = true;
+    h.liked = remember(h.liked, cue.id, 6);
+    h.skipped = h.skipped.filter(id => id !== cue.id);
+    if (!turn(current.lesson, cue).finished) h.cue = cue;
+    else if (h.cue?.id === cue.id) delete h.cue;
+    saveHistory(key, h);
+    setItems(old => old.map(item => item.key === active ? { ...item, cue } : item));
+  }
+
+  function lookup(word: string) {
+    if (!/^\p{Script=Han}{1,10}$/u.test(word)) return;
+    const h = memory.current;
+    h.focus = remember(h.focus ?? [], word, 5);
+    saveHistory(key, h);
+  }
+
   useLayoutEffect(() => {
     if (port.current && previousFirst.current !== firstKey) {
       port.current.scrollTop = (active - firstKey) * port.current.clientHeight;
@@ -154,94 +128,106 @@ function Stream({ initialStory, initialLevel, userId, completed, level }: FeedPr
     }
   }, [active, firstKey]);
 
+  const ahead = items.filter(item => item.key > active).slice(0, 3).map(item => item.lesson.id).join(",");
   useEffect(() => {
-    if (!prefetch || error) return;
-    const request = new AbortController();
-    const timeout = setTimeout(() => request.abort("timeout"), 15000);
-    void fetch("/api/infinite/next", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ hskLevel: level, continuous: true, excludeIds: feed.recent }),
-      signal: request.signal,
-    }).then(async (response) => {
+    if (lastKey - active > 1 || error || following) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort("timeout"), 15000);
+    void fetch("/api/feed", {
+      method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
+      body: JSON.stringify({ level, history: memory.current, ahead: ahead ? ahead.split(",") : [] }),
+    }).then(async response => {
       if (!response.ok) throw new Error();
-      const { readerStory, completed } = await response.json();
-      if (!readerStory?.id) throw new Error();
-      if (!request.signal.aborted) setFeed((previous) => addStory(previous, readerStory, completed));
+      const lessons: Lesson[] = await response.json();
+      if (!lessons.length) throw new Error();
+      if (controller.signal.aborted) return;
+      const added = lessons.map(lesson => ({ key: nextKey.current++, lesson, cue: restore(lesson, memory.current.cue) }));
+      setItems(prev => [...prev, ...added].slice(-16));
     }).catch(() => {
-      if (!request.signal.aborted || request.signal.reason === "timeout") setError(true);
-    }).finally(() => clearTimeout(timeout));
-    return () => { clearTimeout(timeout); request.abort(); };
-  }, [prefetch, error, level, feed.recent]);
+      if (!controller.signal.aborted || controller.signal.reason === "timeout") setError(true);
+    }).finally(() => clearTimeout(timer));
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [level, lastKey, active, ahead, error, following]);
 
   function move(step: number) {
+    const target = active + step;
+    if (target < firstKey || target > lastKey || !port.current) return;
     const el = port.current;
-    if (!el) return;
-    el.scrollTo({
-      top: (active - firstKey + step) * el.clientHeight,
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
-    });
+    el.scrollTo({ top: (target - firstKey) * el.clientHeight,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   }
 
+  async function followEpisode() {
+    if (!current || following) return;
+    setFollowing(true);
+    setEpisodeError(false);
+    try {
+      const response = await fetch("/api/feed", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ level, history: memory.current, nextOf: currentId }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) throw new Error();
+      const [lesson]: Lesson[] = await response.json();
+      if (!lesson || lesson.id !== current.lesson.nextId) throw new Error();
+      if (lastEntered.current?.id !== currentId || !port.current) return;
+      const cue = restore(lesson);
+      memory.current.cue = cue;
+      nextKey.current = active + 2;
+      setItems(prev => [...prev.filter(item => item.key <= active), { key: active + 1, lesson, cue }]);
+      setActive(active + 1);
+      requestAnimationFrame(() => {
+        if (port.current) port.current.scrollTop = (active + 1 - firstKey) * port.current.clientHeight;
+      });
+    } catch { setEpisodeError(true); } finally { setFollowing(false); }
+  }
+
+  const canRetry = error && active >= lastKey;
   return (
-    <>
-      <div ref={port} role="region" tabIndex={0} aria-label="Story feed"
-        className="scrollbar-none min-h-0 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-y-contain focus-visible:-outline-offset-2"
-        onScroll={({ currentTarget: el }) => {
-          const next = firstKey + Math.round(el.scrollTop / el.clientHeight);
-          if (next >= firstKey && next <= lastKey) setActive(next);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            event.preventDefault();
-            move(event.key === "ArrowDown" ? 1 : -1);
-          }
-        }}
-      >
-        {feed.items.map((item) => (
-          <article key={item.key} inert={item.key !== active}
-            className="feed-slide flex h-full snap-start snap-always flex-col py-2">
-            {Math.abs(item.key - active) <= 1 && ("chat" in item ? (
-              <Chat chat={conversations[level][item.chat]} display={display} />
-            ) : (
-              <>
-                {active === item.key && <ReaderActivity storyId={item.story.id} signedIn={Boolean(userId)} />}
-                <div className="shrink-0 px-1">
-                  <Link prefetch={false} href={"/stories/" + item.story.slug}
-                    className="group mr-24 flex min-h-11 items-center gap-2">
-                    <h2 lang="zh-Hans" className="truncate font-reading text-2xl font-semibold sm:text-3xl">{item.story.title}</h2>
-                    <ArrowUpRight aria-label="Open full reader" className="size-5 shrink-0 text-muted-foreground group-hover:text-primary" />
-                  </Link>
-                  <p className="line-clamp-1 text-sm text-muted-foreground">
-                    {item.story.titleTranslation}
-                    {item.story.authorName && <> · {item.story.authorName}</>}
-                  </p>
-                </div>
-                <ReaderContent userId={active === item.key ? userId : undefined} completed={item.completed}
-                  variant="slide" onFinished={markCompleted} suppressToolbar story={item.story} externalDisplayState={display} />
-              </>
-            ))}
-          </article>
-        ))}
+    <div className="lane-wrap">
+      <div className="lane-feed" data-tone={current?.lesson.tone}>
+        <div className="lane-tools">
+          <label>
+            {pending ? <Loader2 className="size-4 animate-spin" /> : <>HSK {level}<ChevronDown size={15} /></>}
+            <select value={level} aria-label="Reading level" disabled={pending} onChange={e => chooseLevel(e.target.value)}>
+              {hskLevelValues.map(l => <option key={l} value={l}>HSK {l}</option>)}
+            </select>
+          </label>
+          {(["showPinyin", "showEnglish"] as const).map(k => (
+            <button key={k} aria-pressed={prefs[k]} onClick={() => saveReaderPreference(k, !prefs[k])}>
+              {k === "showPinyin" ? "Pinyin" : "English"}
+            </button>
+          ))}
+        </div>
+        <div ref={port} className="lane-scroll scrollbar-none" role="region" aria-label="Story feed" tabIndex={0}
+          onScroll={({ currentTarget: el }) => {
+            const next = firstKey + Math.round(el.scrollTop / el.clientHeight);
+            if (next >= firstKey && next <= lastKey && next !== active) {
+              setActive(next);
+              setEpisodeError(false);
+            }
+          }}
+          onKeyDown={e => {
+            if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+              e.preventDefault();
+              move(e.key === "ArrowDown" ? 1 : -1);
+            }
+          }}>
+          {items.map(item => (
+            <article className="feed-slide lane-slide" data-tone={item.lesson.tone}
+              key={item.key + item.lesson.id} aria-label={item.lesson.label} inert={item.key !== active}>
+              {Math.abs(item.key - active) <= 1 && (
+                <FeedScene lesson={item.lesson} cue={item.cue} active={item.key === active} userId={userId} prefs={prefs}
+                  onUpdate={update} onLookup={lookup} onMove={move} hasPrevious={item.key > firstKey}
+                  hasNext={item.key < lastKey} following={following} onFollow={followEpisode}
+                  episodeError={episodeError} resumed={item.key === 0 && item.lesson.id === history.cue?.id} />
+              )}
+            </article>
+          ))}
+          {!items.length && !error && <div className="lane-status"><Loader2 className="animate-spin" /></div>}
+        </div>
+        {canRetry && <button className="lane-retry" onClick={() => { setError(false); }}>Couldn’t load more. Retry</button>}
       </div>
-      {error && active >= lastKey && (
-        <button className="min-h-11 text-sm text-primary" onClick={() => setError(false)}>Couldn’t load the next story. Retry</button>
-      )}
-      <footer className="flex shrink-0 items-center gap-1 border-t border-border py-2 sm:py-3">
-        {(["showPinyin", "showEnglish"] as const).map((key) => (
-          <Button key={key} variant="ghost" aria-pressed={display[key]} onClick={() => saveReaderPreference(key, !display[key], true)}
-            className="h-10 px-3 text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">
-            {key === "showPinyin" ? "Pinyin" : "English"}
-          </Button>
-        ))}
-        <Button size="icon" variant="ghost" className="ml-auto size-10" disabled={active <= firstKey} aria-label="Previous lesson" onClick={() => move(-1)}>
-          <ArrowUp className="size-5" />
-        </Button>
-        <Button size="icon" className="size-10"
-          disabled={active >= lastKey} aria-label="Next lesson" onClick={() => move(1)}>
-          {active >= lastKey && !error ? <Loader2 className="size-5 animate-spin" /> : <ArrowDown className="size-5" />}
-        </Button>
-      </footer>
-    </>
+    </div>
   );
 }

@@ -1,4 +1,6 @@
-import type { SeedStory } from "@/lib/stories";
+import { columns } from "@/lib/feed/shorts";
+import { asSection, episodes, readingEdition } from "@/lib/feed/episodes";
+import { mapHskLevelToStoryLevel, type SeedStory } from "@/lib/stories";
 
 // Bundled starter lessons. Server-only data: kept out of lib/stories.ts so client components
 // that import story helpers do not ship the full story texts.
@@ -545,6 +547,22 @@ const lessons: Omit<SeedStory, "hanziText" | "pinyinText" | "englishTranslation"
     ],
   },
 ];
+
+for (const { slug, level, title, label, lines } of columns) {
+  lessons.push({
+    slug, title, titleTranslation: label, hskLevel: level, level: mapHskLevelToStoryLevel(level),
+    type: "journal", summary: lines[0][2], excerpt: lines[0][0], sections: lines.map(asSection),
+  });
+}
+
+for (const episode of episodes) {
+  const sections = readingEdition(episode);
+  lessons.push({
+    slug: episode.slug, title: episode.title, titleTranslation: episode.label,
+    type: "dialogue", hskLevel: episode.level, level: mapHskLevelToStoryLevel(episode.level),
+    summary: episode.summary, excerpt: sections[0].hanzi, sections,
+  });
+}
 
 export const seedStories: SeedStory[] = lessons.map((lesson) => ({
   ...lesson,
