@@ -10,12 +10,14 @@ import { hskLevelValues, type AppStory, type HskLevel } from "@/lib/stories";
 import { visibleStoriesWhere } from "@/lib/story-visibility";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
+const cue = z.object({ id, part: z.int().min(0).max(10000), answers: z.array(z.union([z.literal(0), z.literal(1)])).max(64) });
 const memory = z.object({
   recent: z.array(id).max(32),
   liked: z.array(id).max(6),
   skipped: z.array(id).max(6),
   focus: z.array(z.string().regex(/^\p{Script=Han}{1,10}$/u)).max(5).optional(),
-  cue: z.object({ id, part: z.int().min(0).max(10000), answers: z.array(z.union([z.literal(0), z.literal(1)])).max(64) }).optional(),
+  cue: cue.optional(),
+  paused: z.array(cue).max(3).optional(),
 });
 export const batchRequest = z.object({
   level: z.enum(hskLevelValues),

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { FeedScene } from "@/components/feed/scene";
 import { saveReaderPreference, useReaderPreferences } from "@/components/reader/preferences";
-import { remember, restore, sceneKey, turn, type Cue, type History, type Lesson } from "@/lib/feed/model";
+import { bookmark, remember, restore, savedCue, sceneKey, turn, type Cue, type History, type Lesson } from "@/lib/feed/model";
 import { hskLevelValues, type HskLevel } from "@/lib/stories";
 import "./feed/feed.css";
 
@@ -14,6 +14,7 @@ type Props = {
   initialLevel: HskLevel;
   initial: Lesson[];
   history: History;
+  snapshot?: string;
   restoreLegacyLevel: boolean;
 };
 type Item = { key: number; lesson: Lesson; cue: Cue };
@@ -29,9 +30,10 @@ function saveHistory(key: string, history: History) {
   // Only a compact, level-specific set of public story IDs goes to SSR. The
   // larger replay window and recently looked-up terms remain on this device.
   try { localStorage.setItem(key, JSON.stringify(history)); } catch {}
-  const brief = { recent: history.recent.slice(-8), cue: history.cue,
+  const brief = { recent: history.recent.slice(-8), cue: history.cue, paused: history.paused?.slice(),
     liked: history.liked.slice(-2), skipped: history.skipped.slice(-2) };
-  while (brief.recent.length && encodeURIComponent(JSON.stringify(brief)).length > 850) brief.recent.shift();
+  while (brief.paused?.length && encodeURIComponent(JSON.stringify(brief)).length > 1100) brief.paused.pop();
+  while (brief.recent.length && encodeURIComponent(JSON.stringify(brief)).length > 1000) brief.recent.shift();
   cookie(key, JSON.stringify(brief));
 }
 
@@ -47,17 +49,18 @@ function mergeHistory(key: string, server: History): History {
   return server;
 }
 
-export function InfiniteFeed({ initialLevel: level, initial, userId, history, restoreLegacyLevel }: Props) {
+export function InfiniteFeed({ initialLevel: level, initial, userId, history, snapshot, restoreLegacyLevel }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [items, setItems] = useState<Item[]>(() => initial.map((lesson, key) =>
-    ({ key, lesson, cue: restore(lesson, history.cue) })));
+    ({ key, lesson, cue: restore(lesson, savedCue(history, lesson.id)) })));
   const [active, setActive] = useState(0);
   const [error, setError] = useState(false);
   const [following, setFollowing] = useState(false);
   const [episodeError, setEpisodeError] = useState(false);
   const port = useRef<HTMLDivElement>(null);
   const memory = useRef(history);
+  const stale = useRef(false);
   const lastEntered = useRef<{ id: string; time: number; engaged: boolean } | null>(null);
   const prefs = useReaderPreferences(true);
   const key = sceneKey(level, userId);
@@ -75,6 +78,19 @@ export function InfiniteFeed({ initialLevel: level, initial, userId, history, re
   }
 
   useEffect(() => {
+    // Browser Back can reuse an old server component payload. Refresh before
+    // any impression overwrites the newer choices written by the last visit.
+    if (!lastEntered.current) {
+      try {
+        const raw = document.cookie.split("; ").find(pair => pair.startsWith(key + "="));
+        if (raw && decodeURIComponent(raw.slice(key.length + 1)) !== snapshot) {
+          stale.current = true;
+          router.refresh();
+          return;
+        }
+      } catch { /* Allow a session without cookies. */ }
+    }
+    stale.current = false;
     memory.current = { ...mergeHistory(key, history) };
     if (restoreLegacyLevel) {
       let stored: string | null = null;
@@ -87,10 +103,10 @@ export function InfiniteFeed({ initialLevel: level, initial, userId, history, re
     }
     cookie("hanzi-level", level);
     try { localStorage.setItem(levelKey, level); } catch {}
-  }, [key, history, level, restoreLegacyLevel, router]);
+  }, [key, history, snapshot, level, restoreLegacyLevel, router]);
 
   useEffect(() => {
-    if (!currentId) return;
+    if (stale.current || !currentId) return;
     const prev = lastEntered.current;
     if (prev?.id === currentId) return;
     const h = memory.current;
@@ -108,8 +124,7 @@ export function InfiniteFeed({ initialLevel: level, initial, userId, history, re
     if (lastEntered.current) lastEntered.current.engaged = true;
     h.liked = remember(h.liked, cue.id, 6);
     h.skipped = h.skipped.filter(id => id !== cue.id);
-    if (!turn(current.lesson, cue).finished) h.cue = cue;
-    else if (h.cue?.id === cue.id) delete h.cue;
+    bookmark(h, cue, turn(current.lesson, cue).finished);
     saveHistory(key, h);
     setItems(old => old.map(item => item.key === active ? { ...item, cue } : item));
   }
@@ -130,7 +145,7 @@ export function InfiniteFeed({ initialLevel: level, initial, userId, history, re
 
   const ahead = items.filter(item => item.key > active).slice(0, 3).map(item => item.lesson.id).join(",");
   useEffect(() => {
-    if (lastKey - active > 1 || error || following) return;
+    if (stale.current || lastKey - active > 1 || error || following) return;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort("timeout"), 15000);
     void fetch("/api/feed", {
@@ -141,7 +156,7 @@ export function InfiniteFeed({ initialLevel: level, initial, userId, history, re
       const lessons: Lesson[] = await response.json();
       if (!lessons.length) throw new Error();
       if (controller.signal.aborted) return;
-      const added = lessons.map(lesson => ({ key: nextKey.current++, lesson, cue: restore(lesson, memory.current.cue) }));
+      const added = lessons.map(lesson => ({ key: nextKey.current++, lesson, cue: restore(lesson, savedCue(memory.current, lesson.id)) }));
       setItems(prev => [...prev, ...added].slice(-16));
     }).catch(() => {
       if (!controller.signal.aborted || controller.signal.reason === "timeout") setError(true);
@@ -172,7 +187,7 @@ export function InfiniteFeed({ initialLevel: level, initial, userId, history, re
       if (!lesson || lesson.id !== current.lesson.nextId) throw new Error();
       if (lastEntered.current?.id !== currentId || !port.current) return;
       const cue = restore(lesson);
-      memory.current.cue = cue;
+      bookmark(memory.current, cue, false);
       nextKey.current = active + 2;
       setItems(prev => [...prev.filter(item => item.key <= active), { key: active + 1, lesson, cue }]);
       setActive(active + 1);
@@ -220,7 +235,7 @@ export function InfiniteFeed({ initialLevel: level, initial, userId, history, re
                 <FeedScene lesson={item.lesson} cue={item.cue} active={item.key === active} userId={userId} prefs={prefs}
                   onUpdate={update} onLookup={lookup} onMove={move} hasPrevious={item.key > firstKey}
                   hasNext={item.key < lastKey} following={following} onFollow={followEpisode}
-                  episodeError={episodeError} resumed={item.key === 0 && item.lesson.id === history.cue?.id} />
+                  episodeError={episodeError} resumed={!!savedCue(history, item.lesson.id)} />
               )}
             </article>
           ))}

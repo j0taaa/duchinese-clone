@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpRight, BookOpen, BriefcaseBusiness, ChevronRight, Dog, Loader2, MessageCircle, RotateCcw } from "lucide-react";
 import { ReaderActivity } from "@/components/reader-activity";
 import { ReaderTokenLine, type ReaderWord } from "@/components/reader-token-line";
@@ -42,6 +42,20 @@ export function FeedScene(props: SceneProps) {
   const { lesson, cue, active, userId, prefs, onUpdate, onMove } = props;
   const [selected, setSelected] = useState<ReaderWord | null>(null);
   const [open, setOpen] = useState(false);
+  const held = useRef(false);
+  const delay = useRef<number | undefined>(undefined);
+  function cancelHold() {
+    clearTimeout(delay.current);
+  }
+  useEffect(() => cancelHold, [active, cue]);
+  function previewReplyWord(section: number, i: number) {
+    cancelHold();
+    const token = lesson.sections[section].tokens[i];
+    if (!token.interactive || held.current) return;
+    held.current = true;
+    setSelected({ token, position: section + ":" + i });
+    props.onLookup(token.text);
+  }
   const { prompt, choices, reply, ending, finished } = turn(lesson, cue);
   const progress = useReadingProgress(lesson.id, Boolean(userId && active));
   const answered = reply !== undefined;
@@ -108,8 +122,31 @@ export function FeedScene(props: SceneProps) {
           {!answered && choices.map((index, option) => {
             const line = lesson.sections[index];
             return (
-              <button key={index} className="lane-choice" onClick={() => choose(option)}>
-                <span><strong lang="zh-Hans">{line.hanzi}</strong>{prefs.showEnglish && <small>{line.english}</small>}</span>
+              <button key={index} className="lane-choice"
+                onPointerDownCapture={() => { held.current = false; }}
+                onPointerUp={cancelHold} onPointerCancel={cancelHold} onPointerLeave={cancelHold}
+                onClick={event => { if (!held.current || !event.detail) choose(option); }}>
+                <span>
+                  <strong lang="zh-Hans">
+                    {line.tokens.map((token, i) => (
+                      <span key={i} title={token.interactive ? "Hold for meaning" : undefined}
+                        onPointerDown={event => {
+                          if (event.button === 0 && token.interactive) {
+                            delay.current = window.setTimeout(() => previewReplyWord(index, i), 450);
+                          }
+                        }}
+                        onContextMenu={event => {
+                          event.preventDefault();
+                          previewReplyWord(index, i);
+                        }}>
+                        {prefs.showPinyin && token.pinyin
+                          ? <ruby>{token.text}<rt lang="zh-Latn-pinyin">{token.pinyin}</rt></ruby>
+                          : token.text}
+                      </span>
+                    ))}
+                  </strong>
+                  {prefs.showEnglish && <small>{line.english}</small>}
+                </span>
                 <span className="lane-send"><ArrowUpRight size={18} /></span>
               </button>
             );
@@ -117,7 +154,10 @@ export function FeedScene(props: SceneProps) {
           {(answered || !lesson.rounds) && (
             <div className="lane-actions">
               {(answered || cue.part > 0) && (
-                <button onClick={rewind}><RotateCcw size={16} />{answered ? "Try another reply" : "Back"}</button>
+                <button onClick={rewind}><RotateCcw size={16} />{answered ? finished && lesson.rounds > 1 ? "Retry" : "Try another reply" : "Back"}</button>
+              )}
+              {finished && lesson.rounds > 1 && (
+                <button onClick={() => onUpdate({ id: cue.id, part: 0, answers: [] })}>Restart</button>
               )}
               {!finished ? (
                 <button className="lane-primary" onClick={() => onUpdate({ ...cue, part: cue.part + 1 })}>

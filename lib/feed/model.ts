@@ -7,6 +7,7 @@ export type History = {
   liked: string[];
   skipped: string[];
   cue?: Cue;
+  paused?: Cue[];
   focus?: string[];
 };
 
@@ -56,4 +57,18 @@ export function turn(lesson: Lesson, cue: Cue) {
     ? (answers[0] === 1 ? offset + lesson.rounds * 2 : lesson.rounds * 3) : undefined;
   const finished = last && (!lesson.rounds || reply !== undefined);
   return { prompt, choices, reply, ending, finished };
+}
+
+// Keep the most recently advanced scene first, including after finishing a
+// different story. Merely scrolling over a scene never moves its bookmark.
+export function bookmark(history: History, cue: Cue, finished: boolean) {
+  const stack = [history.cue, ...(history.paused ?? [])]
+    .filter((item): item is Cue => !!item && item.id !== cue.id);
+  if (!finished) stack.unshift(cue);
+  history.cue = stack[0];
+  history.paused = stack.slice(1, 4);
+}
+
+export function savedCue(history: History, id: string) {
+  return history.cue?.id === id ? history.cue : history.paused?.find(c => c.id === id);
 }

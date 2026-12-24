@@ -136,3 +136,13 @@
   .lane-coda { animation-delay:.25s; }
   @keyframes lane-reply { from { opacity:0; transform:translateY(9px) } }
 }
+.lane-choice rt { font:450 12px/1.15 var(--font-sans, sans-serif); color:#fffcfff2; }
+.lane-choice strong>span { display:inline-block; margin-right:.045em; }
+.lane-choice strong { user-select:none; -webkit-user-select:none; }
+@container (max-height:610px) {
+  .lane-choice { padding-block:5px; }
+  .lane-choice rt { font-size:11px; }
+  .lane-body .lane-english { margin-top:4px; }
+  .lane-actions { gap:6px; font-size:13px; }
+  .lane-actions .lane-primary { padding-inline:10px; }
+}

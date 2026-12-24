@@ -71,7 +71,10 @@ export function selectBatch(
   const skipped = find(history.skipped);
   const focus = new Set(rows.filter(row => history.focus?.some(word => row.excerpt.includes(word))).map(row => row.id));
   const chosen: string[] = [];
-  if (resume && history.cue && profiles.has(history.cue.id)) chosen.push(history.cue.id);
+  if (resume) {
+    const saved = [history.cue, ...(history.paused ?? [])].find(cue => cue && profiles.has(cue.id));
+    if (saved) chosen.push(saved.id);
+  }
   while (chosen.length < count) {
     const seen = [...recent, ...chosen];
     const last = find(seen).slice(-4).reverse();

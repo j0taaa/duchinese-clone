@@ -22,14 +22,15 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const saved = hskLevelValues.find((level) => level === preferences.get("hanzi-level")?.value);
   const level = requested ?? saved ?? "1";
   const userId = session?.user.id;
-  const history = readMemory(preferences.get(sceneKey(level, userId))?.value);
+  const snapshot = preferences.get(sceneKey(level, userId))?.value;
+  const history = readMemory(snapshot);
   const initial = await loadFeed(level, history, userId, [], true);
 
   return (
     <main className="flex h-dvh flex-col pt-[env(safe-area-inset-top)]">
       <AppHeader active="infinite" />
       <h1 className="sr-only">Feed</h1>
-      <InfiniteFeed key={(userId ?? "guest") + level} userId={userId} initialLevel={level}
+      <InfiniteFeed key={sceneKey(level, userId) + (snapshot ?? "")} snapshot={snapshot} userId={userId} initialLevel={level}
         initial={initial} history={history} restoreLegacyLevel={!requested && !saved} />
     </main>
   );

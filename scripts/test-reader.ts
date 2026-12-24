@@ -145,3 +145,20 @@ test("feed diversity separates similar plots and cycles through fresh posts befo
   assert.equal(new Set(order).size,pool.length);
   assert.equal(selectBatch(pool,{...memory,recent:order},[],new Set(),1,false,()=>.5)[0],order[0]);
 });
+
+test("completing a second story returns to the first saved decision", async () => {
+  const { bookmark, savedCue } = await import("@/lib/feed/model");
+  const h: import("@/lib/feed/model").History = { recent: [], liked: [], skipped: [] };
+  const a = { id: "a", part: 2, answers: [1, 0] };
+  const b = { id: "b", part: 1, answers: [] };
+  bookmark(h, a, false);
+  bookmark(h, b, false);
+  assert.deepEqual(savedCue(h, "a"), a);
+  assert.deepEqual(h.cue, b);
+  bookmark(h, b, true);
+  assert.deepEqual(h.cue, a);
+  assert.equal(savedCue(h, "b"), undefined);
+  for (const id of ["c", "d", "e", "f", "g"]) bookmark(h, { ...a, id }, false);
+  assert.equal(h.paused?.length, 3);
+  assert.equal(savedCue(h, "a"), undefined);
+});
