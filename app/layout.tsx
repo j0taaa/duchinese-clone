@@ -18,7 +18,7 @@ const geistMono = Geist_Mono({
 const notoSerifSc = Noto_Serif_SC({
   variable: "--font-noto-serif-sc",
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: "variable",
 });
 
 export const metadata: Metadata = {
