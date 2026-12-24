@@ -3,7 +3,7 @@ import { ActivityIndicator, AppState, FlatList, Pressable, ScrollView, StyleShee
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useIsFocused } from "@react-navigation/native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { router } from "expo-router";
+import { router, Tabs } from "expo-router";
 import * as Speech from "expo-speech";
 
 import { ReaderSectionCard } from "@/components/ReaderSectionCard";
@@ -30,13 +30,14 @@ export default function FeedScreen() {
   }, [getFirstStory]);
 
   return (
-    <SafeAreaView edges={["top", "left", "right"]} style={styles.screen}>
-      <View style={styles.row}>
-        <Text style={styles.heading}>HanziLane</Text>
-        <Pressable accessibilityRole="button" disabled={!level} accessibilityState={{ expanded: picker }} onPress={() => setPicker(!picker)}>
-          <Text style={styles.action}>HSK {level} ⌄</Text>
-        </Pressable>
-      </View>
+    <SafeAreaView edges={["left", "right"]} style={styles.screen}>
+      <Tabs.Screen options={{
+        headerRight: () => (
+          <Pressable accessibilityRole="button" disabled={!level} accessibilityState={{ expanded: picker }} onPress={() => setPicker(!picker)}>
+            <Text style={styles.action}>HSK {level} ⌄</Text>
+          </Pressable>
+        ),
+      }} />
       {picker && (
         <View style={styles.row}>
           {hskLevels.map((item) => (
@@ -268,11 +269,10 @@ function ConversationSlide({ chat, display }: { chat: Conversation; display: Dis
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.backgroundMuted },
+  screen: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
   center: { flexGrow: 1, justifyContent: "center", padding: 20, gap: 14 },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 5 },
-  heading: { fontSize: 19, fontWeight: "700", color: colors.text, paddingLeft: 8 },
   title: { paddingHorizontal: 20, paddingVertical: 10, gap: 4 },
   hanzi: { fontSize: 22, lineHeight: 31, color: colors.text, fontWeight: "600" },
   muted: { fontSize: 15, lineHeight: 21, color: colors.textMuted },

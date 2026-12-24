@@ -15,14 +15,14 @@ export function UserMenu({ name, active = false }: { name: string; active?: bool
       prefetch={false}
       aria-label={`Profile: ${name}`}
       className={cn(
-        "inline-flex h-9 items-center gap-2 rounded-full pl-1 pr-1 transition-colors hover:bg-muted sm:pr-3",
+        "inline-flex h-9 items-center gap-2 rounded-full pl-1 pr-1 transition-colors hover:bg-muted sm:max-md:pr-3 xl:pr-3",
         active && "bg-muted",
       )}
     >
       <span className="inline-flex size-7 items-center justify-center rounded-full bg-accent text-xs font-semibold text-accent-foreground">
         {initials(name)}
       </span>
-      <span className="hidden max-w-[8rem] truncate text-sm font-medium sm:inline">{name}</span>
+      <span className="hidden max-w-[8rem] truncate text-sm font-medium sm:max-md:inline xl:inline">{name}</span>
     </Link>
   );
 }

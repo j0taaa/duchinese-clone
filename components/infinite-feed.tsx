@@ -1,56 +1,26 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ArrowUpRight, ChevronDown, LibraryBig, Loader2, Menu, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, ChevronDown, Loader2, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ReaderActivity } from "@/components/reader-activity";
 import { ReaderContent } from "@/components/reader-content";
 import { saveReaderPreference, useReaderPreferences } from "@/components/reader/preferences";
-import { ThemeToggle } from "@/components/theme-toggle";
-import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Button } from "@/components/ui/button";
+import { HskBadge } from "@/components/hsk-badge";
 import type { ReaderStory } from "@/lib/dictionary";
 import { hskLevelValues, type HskLevel } from "@/lib/stories";
 import { conversations, type Conversation, type Line } from "@/shared/conversations";
 import { addStory, emptyFeed } from "@/shared/feed";
 
 const levelKey = "hanzilane:infinite-hsk-level";
-const iconButton = "grid size-11 shrink-0 place-items-center rounded-full transition-colors hover:bg-muted disabled:opacity-30";
-
 function remember(name: string, value: string) {
   try {
     document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=31536000; SameSite=Lax`;
   } catch {
     // The feed also works in browsers that block storage.
   }
-}
-
-function FeedMenu({ signedIn }: { signedIn: boolean }) {
-  return (
-    <Sheet>
-      <SheetTrigger aria-label="Menu" className={iconButton}><Menu className="size-5" /></SheetTrigger>
-      <SheetContent className="gap-5 px-6 py-7">
-        <SheetTitle className="text-xl">HanziLane</SheetTitle>
-        <nav aria-label="More" className="flex flex-col gap-1 text-base [&_a]:py-3 [&_a:hover]:text-primary">
-          <Link href="/library">Library</Link>
-          <Link href="/vocabulary">Vocabulary</Link>
-          {signedIn ? (
-            <>
-              <Link href="/my-library">My stories</Link>
-              <Link href="/generate">Generate</Link>
-              <Link href="/profile">Profile</Link>
-            </>
-          ) : (
-            <>
-              <Link href="/sign-in">Sign in</Link>
-              <Link href="/sign-up">Create account</Link>
-            </>
-          )}
-        </nav>
-        <div className="flex items-center justify-between border-t border-border pt-4">Theme <ThemeToggle /></div>
-      </SheetContent>
-    </Sheet>
-  );
 }
 
 type Display = { showPinyin: boolean; showEnglish: boolean };
@@ -69,9 +39,9 @@ function Chat({ chat, display }: { chat: Conversation; display: Display }) {
   const [answer, setAnswer] = useState<number | null>(null);
   const incoming = "w-fit max-w-[92%] rounded-2xl rounded-bl-sm bg-muted px-4 py-3";
   return (
-    <div className="flex h-full flex-col overflow-y-auto px-1">
-      <h2 className="pt-3 text-lg font-medium">{chat.scene}</h2>
-      <div className="my-auto space-y-4 py-4">
+    <div className="flex h-full flex-col px-1">
+      <h2 className="flex min-h-11 shrink-0 items-center pr-24 text-xl font-semibold tracking-tight">{chat.scene}</h2>
+      <div className="my-auto space-y-4 overflow-y-auto px-1 py-4">
         <div className={incoming}><ChatLine line={chat.prompt} display={display} /></div>
         {answer === null ? (
           <div className="space-y-2 pt-2">
@@ -135,24 +105,17 @@ export function InfiniteFeed(props: FeedProps) {
   }, [props.initialLevel, props.restoreLegacyLevel]);
 
   return (
-    <main className="pb-safe mx-auto flex h-dvh w-full max-w-2xl flex-col overflow-hidden px-4 pt-[env(safe-area-inset-top)] sm:px-7">
-      <header className="flex h-16 shrink-0 items-center gap-1">
-        <h1 className="mr-auto flex items-center gap-2 text-lg font-semibold tracking-tight">
-          <span aria-hidden="true" className="grid size-8 place-items-center rounded-lg bg-primary font-reading text-primary-foreground">汉</span>
-          HanziLane
-        </h1>
-        <label className="relative inline-flex items-center">
-          <select aria-label="Reading level" value={level} onChange={(event) => chooseLevel(event.target.value as HskLevel)}
-            className="h-11 cursor-pointer appearance-none rounded-full bg-background pr-7 pl-3 text-sm font-medium hover:bg-muted">
-            {hskLevelValues.map((hsk) => <option key={hsk} value={hsk}>HSK {hsk}</option>)}
-          </select>
-          <ChevronDown className="pointer-events-none absolute right-2 size-4" />
-        </label>
-        <Link href="/library" prefetch={false} aria-label="Library" className={iconButton}><LibraryBig className="size-5" /></Link>
-        <FeedMenu signedIn={Boolean(props.userId)} />
-      </header>
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card px-3 shadow-card sm:px-6">
+      <label className="absolute top-2 right-4 z-10 inline-flex h-11 items-center rounded-full focus-within:ring-2 focus-within:ring-ring sm:right-7">
+        <HskBadge level={level} className="h-9 pr-7 pl-3 text-sm" />
+        <ChevronDown aria-hidden="true" className="absolute right-2 size-4" />
+        <select aria-label="Reading level" value={level} onChange={(event) => chooseLevel(event.target.value as HskLevel)}
+          className="absolute inset-0 w-full cursor-pointer opacity-0">
+          {hskLevelValues.map((hsk) => <option key={hsk} value={hsk}>HSK {hsk}</option>)}
+        </select>
+      </label>
       <Stream key={level} {...props} level={level} />
-    </main>
+    </div>
   );
 }
 
@@ -243,10 +206,10 @@ function Stream({ initialStory, initialLevel, userId, completed, level }: FeedPr
             ) : (
               <>
                 {active === item.key && <ReaderActivity storyId={item.story.id} signedIn={Boolean(userId)} />}
-                <div className="px-1 pt-2">
+                <div className="shrink-0 px-1">
                   <Link prefetch={false} href={"/stories/" + item.story.slug}
-                    className="group flex min-h-11 items-center justify-between gap-3">
-                    <h2 lang="zh-Hans" className="line-clamp-1 font-reading text-2xl font-semibold sm:text-3xl">{item.story.title}</h2>
+                    className="group mr-24 flex min-h-11 items-center gap-2">
+                    <h2 lang="zh-Hans" className="truncate font-reading text-2xl font-semibold sm:text-3xl">{item.story.title}</h2>
                     <ArrowUpRight aria-label="Open full reader" className="size-5 shrink-0 text-muted-foreground group-hover:text-primary" />
                   </Link>
                   <p className="line-clamp-1 text-sm text-muted-foreground">
@@ -264,20 +227,20 @@ function Stream({ initialStory, initialLevel, userId, completed, level }: FeedPr
       {error && active >= lastKey && (
         <button className="min-h-11 text-sm text-primary" onClick={() => setError(false)}>Couldn’t load the next story. Retry</button>
       )}
-      <footer className="flex shrink-0 items-center gap-1 border-t border-border py-3">
+      <footer className="flex shrink-0 items-center gap-1 border-t border-border py-2 sm:py-3">
         {(["showPinyin", "showEnglish"] as const).map((key) => (
-          <button key={key} aria-pressed={display[key]} onClick={() => saveReaderPreference(key, !display[key], true)}
-            className="h-11 rounded-full px-3 text-sm font-medium text-muted-foreground hover:bg-muted aria-pressed:bg-accent aria-pressed:text-accent-foreground">
+          <Button key={key} variant="ghost" aria-pressed={display[key]} onClick={() => saveReaderPreference(key, !display[key], true)}
+            className="h-10 px-3 text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">
             {key === "showPinyin" ? "Pinyin" : "English"}
-          </button>
+          </Button>
         ))}
-        <button className={iconButton + " ml-auto"} disabled={active <= firstKey} aria-label="Previous lesson" onClick={() => move(-1)}>
+        <Button size="icon" variant="ghost" className="ml-auto size-10" disabled={active <= firstKey} aria-label="Previous lesson" onClick={() => move(-1)}>
           <ArrowUp className="size-5" />
-        </button>
-        <button className="grid size-11 shrink-0 place-items-center rounded-full bg-foreground text-background transition-transform active:scale-90 disabled:opacity-40"
+        </Button>
+        <Button size="icon" className="size-10"
           disabled={active >= lastKey} aria-label="Next lesson" onClick={() => move(1)}>
           {active >= lastKey && !error ? <Loader2 className="size-5 animate-spin" /> : <ArrowDown className="size-5" />}
-        </button>
+        </Button>
       </footer>
     </>
   );

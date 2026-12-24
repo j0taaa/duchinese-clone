@@ -24,7 +24,7 @@ export default function TabsLayout() {
         },
       })}
     >
-      <Tabs.Screen name="index" options={{ title: "Feed", headerShown: false }} />
+      <Tabs.Screen name="index" options={{ title: "Feed" }} />
       <Tabs.Screen name="infinite" options={{ href: null }} />
       <Tabs.Screen name="library" options={{ title: "Library" }} />
       <Tabs.Screen name="vocabulary" options={{ title: "Vocabulary" }} />

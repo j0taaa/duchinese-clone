@@ -1,6 +1,8 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { AppHeader } from "@/components/app-header";
+import { PageContainer } from "@/components/page";
 import { InfiniteFeed } from "@/components/infinite-feed";
 import { buildReaderStory } from "@/lib/dictionary";
 import { getServerSession } from "@/lib/session";
@@ -28,13 +30,19 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   });
 
   return (
-    <InfiniteFeed
-      key={userId ?? "guest"}
-      userId={userId}
-      initialLevel={level}
-      restoreLegacyLevel={!requested && !saved}
-      initialStory={first ? buildReaderStory(first.story) : null}
-      completed={first?.completed}
-    />
+    <main className="flex h-dvh flex-col pt-[env(safe-area-inset-top)]">
+      <AppHeader active="infinite" />
+      <PageContainer width="narrow" className="flex min-h-0 flex-1 flex-col pt-3 md:py-6!">
+        <h1 className="sr-only">Feed</h1>
+        <InfiniteFeed
+          key={userId ?? "guest"}
+          userId={userId}
+          initialLevel={level}
+          restoreLegacyLevel={!requested && !saved}
+          initialStory={first ? buildReaderStory(first.story) : null}
+          completed={first?.completed}
+        />
+      </PageContainer>
+    </main>
   );
 }
