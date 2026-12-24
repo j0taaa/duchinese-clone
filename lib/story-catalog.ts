@@ -168,6 +168,7 @@ export async function findFeedLesson(input: {
   userId?: string | null;
   terms?: string[];
   excludeIds?: string[];
+  continuous?: boolean;
 }) {
   const { hskLevel, userId, terms = [], excludeIds = [] } = input;
   const publicVisibilities = Prisma.join(
@@ -178,26 +179,30 @@ export async function findFeedLesson(input: {
     WHERE t."storyId" = s.id AND t.term IN (${Prisma.join(terms)})
     LIMIT 1
   )` : Prisma.sql`NULL::text`;
-  const unread = userId ? Prisma.sql`
-    AND NOT EXISTS (
-      SELECT 1 FROM "story_read" r
-      WHERE r."storyId" = s.id AND r."userId" = ${userId} AND r."completedAt" IS NOT NULL
-    )
-  ` : Prisma.empty;
-
+  const completed = userId ? Prisma.sql`EXISTS (
+    SELECT 1 FROM "story_read" r
+    WHERE r."storyId" = s.id AND r."userId" = ${userId} AND r."completedAt" IS NOT NULL
+  )` : Prisma.sql`false`;
+  // The scrolling clients send distinct IDs oldest first. Revisit the least recent
+  // only after exhausting the level. Older clients still expect a finite unread list.
+  const recent = excludeIds.length
+    ? Prisma.sql`array_position(ARRAY[${Prisma.join(excludeIds)}]::text[], s.id)`
+    : Prisma.sql`NULL::integer`;
+  const continuous = input.continuous === true;
   try {
-    // Prefer a focus word, then any unread standalone lesson, all in one query.
-    const [candidate] = await prisma.$queryRaw<{ id: string; term: string | null }[]>`
-      SELECT id, term FROM (
-        SELECT s.id, ${focus} AS term
+    const [candidate] = await prisma.$queryRaw<{ id: string; term: string | null; done: boolean }[]>`
+      SELECT id, term, done FROM (
+        SELECT s.id, ${focus} AS term, ${completed} AS done, ${recent} AS recent,
+          s.visibility = 'public_user' AS community, char_length(s."hanziText") AS length
         FROM "story" s
         WHERE s."hskLevel" = ${hskLevel}
           AND s.visibility IN (${publicVisibilities})
-          AND s."seriesGroupSlug" IS NULL
-          ${excludeIds.length ? Prisma.sql`AND s.id NOT IN (${Prisma.join(excludeIds)})` : Prisma.empty}
-          ${unread}
+          AND (s."seriesGroupSlug" IS NULL ${continuous ? Prisma.sql`OR s."isSeeded" OR s."seriesEpisode" = 1` : Prisma.empty})
       ) AS candidates
-      ORDER BY (term IS NOT NULL) DESC, random()
+      ${continuous ? Prisma.empty : Prisma.sql`WHERE recent IS NULL AND NOT done`}
+      ORDER BY recent ASC NULLS FIRST, done, ${continuous ? Prisma.sql`community DESC,` : Prisma.empty}
+        (term IS NOT NULL) DESC,
+        ${continuous && !excludeIds.length ? Prisma.sql`length ASC,` : Prisma.empty} random()
       LIMIT 1
     `;
     if (!candidate) return null;
@@ -205,12 +210,17 @@ export async function findFeedLesson(input: {
       where: { id: candidate.id, ...visibleStoriesWhere() },
       include: { author: { select: { name: true } } },
     });
-    return story ? { story: mapStory(story), targetHanzi: candidate.term ?? undefined } : null;
+    return story ? { story: mapStory(story), targetHanzi: candidate.term ?? undefined, completed: candidate.done } : null;
   } catch (error) {
     if (userId || !isDatabaseUnavailable(error)) throw error;
     const seeds = getFallbackSeedStories().filter((story) =>
-      story.hskLevel === hskLevel && !story.seriesGroupSlug && !excludeIds.includes(story.id));
-    return seeds.length ? { story: seeds[Math.floor(Math.random() * seeds.length)]!, targetHanzi: undefined } : null;
+      story.hskLevel === hskLevel && (continuous || !story.seriesGroupSlug) && !excludeIds.includes(story.id));
+    if (continuous && !seeds.length) {
+      const all = getFallbackSeedStories().filter((story) => story.hskLevel === hskLevel);
+      const oldest = excludeIds.map((id) => all.find((story) => story.id === id)).find(Boolean);
+      if (oldest) seeds.push(oldest);
+    }
+    return seeds.length ? { story: seeds[Math.floor(Math.random() * seeds.length)]!, targetHanzi: undefined, completed: false } : null;
   }
 }
 

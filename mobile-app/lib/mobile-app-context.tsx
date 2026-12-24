@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { ActivityIndicator, AppState, Pressable, Text, View } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ApiError, mobileApi, subscribeToExpiration, type BootstrapResponse } from "@/lib/api";
@@ -16,11 +17,23 @@ import { buildCatalog } from "@/lib/catalog";
 import { ReadingQueue, type ReadingEvent } from "@/lib/retry";
 import { recoverSession, saveSession } from "@/lib/session";
 import { colors } from "@/lib/theme";
-import type { GenerationInput, PublicAuthorProfile, UserSession } from "@/types/content";
+import { hskLevels, type GenerationInput, type PublicAuthorProfile, type UserSession } from "@/types/content";
+
+export const feedLevelKey = "hanzilane:infinite-hsk-level";
+
+async function loadFirstStory(token: string | null, signal: AbortSignal) {
+  const saved = await AsyncStorage.getItem(feedLevelKey).catch(() => null);
+  const level = hskLevels.find((item) => item === saved) ?? "1";
+  const last = await AsyncStorage.getItem("hanzi-last-" + level).catch(() => null);
+  const recent = last && /^[a-zA-Z0-9_-]{1,128}$/.test(last) ? [last] : [];
+  const first = await mobileApi.fetchInfiniteNext(token, level, recent, signal).catch(() => null);
+  return { level, story: first?.story };
+}
 
 type MobileAppContextValue = ReturnType<typeof buildCatalog> & {
   session: UserSession | null;
   sessionToken: string | null;
+  getFirstStory: () => ReturnType<typeof loadFirstStory> | null;
   readStoryIds: string[];
   usage: BootstrapResponse["usage"];
   usageSummary: BootstrapResponse["usageSummary"];
@@ -126,6 +139,8 @@ function SessionProvider({
   const queue = useRef(new ReadingQueue());
   const flush = useRef<() => void>(() => {});
   const recentViews = useRef(new Map<string, number>());
+  const firstStory = useRef<ReturnType<typeof loadFirstStory> | null>(null);
+  const getFirstStory = useCallback(() => firstStory.current, []);
   const completions = useRef(new Set<string>());
 
   const refreshBootstrap = useCallback(async () => {
@@ -150,6 +165,8 @@ function SessionProvider({
     active.current = true;
     void refreshBootstrap();
     const controller = new AbortController();
+    // Overlap the initial feed request with catalog and account loading.
+    firstStory.current = loadFirstStory(token, controller.signal);
     let timer: ReturnType<typeof setTimeout>;
     let failures = 0;
 
@@ -259,6 +276,7 @@ function SessionProvider({
     ...catalog,
     session: data.session?.user ?? null,
     sessionToken: token,
+    getFirstStory,
     readStoryIds: data.readStoryIds,
     usage: data.usage,
     usageSummary: data.usageSummary,

@@ -68,7 +68,7 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
       <AppHeader active="library" />
       <PageContainer className="pt-5 sm:pt-8">
         <Link
-          href="/"
+          href="/library"
           prefetch={false}
           className="-ml-2 mb-3 inline-flex h-9 items-center gap-1 rounded-full px-2 text-sm font-medium text-ink-soft hover:bg-muted hover:text-foreground"
         >

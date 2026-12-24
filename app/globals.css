@@ -232,3 +232,17 @@
     }
   }
 }
+
+/* Tie the transition to the finger, including when a swipe is reversed. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .feed-slide {
+      animation: feed-arrival linear both;
+      animation-timeline: view(block);
+    }
+    @keyframes feed-arrival {
+      0%, 100% { opacity: 0.25; scale: 0.96; }
+      42%, 58% { opacity: 1; scale: 1; }
+    }
+  }
+}

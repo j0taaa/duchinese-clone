@@ -7,11 +7,13 @@ import type { ReaderToken, StorySection } from "@/types/content";
 
 export function ReaderSectionCard({
   section,
+  inline,
   showCharacters,
   showPinyin,
   showEnglish,
 }: {
   section: StorySection;
+  inline?: boolean;
   showCharacters: boolean;
   showPinyin: boolean;
   showEnglish: boolean;
@@ -41,7 +43,7 @@ export function ReaderSectionCard({
   }
 
   return (
-    <View style={styles.card}>
+    <View style={inline ? { gap: 12 } : styles.card}>
       {showCharacters && section.tokens ? (
         <View style={styles.tokenWrap}>
           {section.tokens.map((token, index) =>

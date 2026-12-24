@@ -40,7 +40,7 @@ export function LibraryScreen({
     if (q.trim()) params.set("q", q.trim());
     if (level !== "all") params.set("hsk", level);
     if (after) params.set("after", after);
-    return params.size ? "/?" + params : "/";
+    return params.size ? "/library?" + params : "/library";
   }
   function search(q: string, level: string) {
     startTransition(() => router.push(href(q, level)));

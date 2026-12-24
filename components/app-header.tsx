@@ -39,8 +39,8 @@ export async function AppHeader({ active, mobileTabs = true }: AppHeaderProps) {
   const balance = session ? await getCoinBalance(session.user.id) : null;
 
   const navItems: NavItem[] = [
-    { href: "/", label: "Library", key: "library", icon: <LibraryBig /> },
-    { href: "/infinite", label: "Infinite", key: "infinite", icon: <InfinityIcon /> },
+    { href: "/", label: "Feed", key: "infinite", icon: <InfinityIcon /> },
+    { href: "/library", label: "Library", key: "library", icon: <LibraryBig /> },
     {
       href: "/vocabulary",
       label: "Vocabulary",

@@ -382,6 +382,168 @@ const lessons: Omit<SeedStory, "hanziText" | "pinyinText" | "englishTranslation"
       },
     ],
   },
+  {
+    slug: "who-is-at-home",
+    title: "谁在家？",
+    titleTranslation: "Who’s Home?",
+    type: "story",
+    hskLevel: "1",
+    level: "beginner",
+    summary: "Someone at home answers the phone. Nobody should be there.",
+    excerpt: "今天爸爸妈妈都不在家。我给家里打电话。",
+    sections: [
+      {
+        hanzi: "今天爸爸妈妈都不在家。我给家里打电话。",
+        pinyin: "Jīn tiān bà ba mā ma dōu bú zài jiā. Wǒ gěi jiā lǐ dǎ diàn huà.",
+        english: "Mom and Dad are both out today. I call home.",
+      },
+      {
+        hanzi: "“喂？”我问：“你是谁？”“我是小白。”",
+        pinyin: "Wéi? Wǒ wèn: Nǐ shì shéi? Wǒ shì Xiǎo Bái.",
+        english: "“Hello?” I ask, “Who is this?” “It’s Xiaobai.”",
+      },
+      {
+        hanzi: "小白？小白是我的狗！",
+        pinyin: "Xiǎo Bái? Xiǎo Bái shì wǒ de gǒu!",
+        english: "Xiaobai? Xiaobai is my dog!",
+      },
+    ],
+  },
+  {
+    slug: "one-more-bowl",
+    title: "再来一碗",
+    titleTranslation: "One More Bowl",
+    type: "story",
+    hskLevel: "2",
+    level: "elementary",
+    summary: "A dinner guest wants to be polite. Grandma has other plans.",
+    excerpt: "第一次去女朋友家吃饭，我很紧张。她奶奶问我：“好吃吗？”",
+    sections: [
+      {
+        hanzi: "第一次去女朋友家吃饭，我很紧张。她奶奶问我：“好吃吗？”",
+        pinyin: "Dì yī cì qù nǚ péng you jiā chī fàn, wǒ hěn jǐn zhāng. Tā nǎi nai wèn wǒ: Hǎo chī ma?",
+        english: "I was nervous at my first dinner with my girlfriend’s family. Her grandma asked, “Is it good?”",
+      },
+      {
+        hanzi: "我说：“太好吃了！”奶奶笑了，又给了我一碗。",
+        pinyin: "Wǒ shuō: Tài hǎo chī le! Nǎi nai xiào le, yòu gěi le wǒ yì wǎn.",
+        english: "“It’s delicious!” I said. Grandma smiled and gave me another bowl.",
+      },
+      {
+        hanzi: "吃到第五碗，我才知道，女朋友为什么一直不说话。",
+        pinyin: "Chī dào dì wǔ wǎn, wǒ cái zhī dào, nǚ péng you wèi shén me yì zhí bù shuō huà.",
+        english: "By the fifth bowl, I finally understood why my girlfriend had kept quiet.",
+      },
+    ],
+  },
+  {
+    slug: "tomorrows-message",
+    title: "明天的消息",
+    titleTranslation: "A Message from Tomorrow",
+    type: "story",
+    hskLevel: "3",
+    level: "intermediate",
+    summary: "A text from my own number tells me to stay on the train.",
+    excerpt: "地铁快到站了。我收到一条消息：“下一站，别下车。”",
+    sections: [
+      {
+        hanzi: "地铁快到站了。我收到一条消息：“下一站，别下车。”",
+        pinyin: "Dì tiě kuài dào zhàn le. Wǒ shōu dào yì tiáo xiāo xi: Xià yí zhàn, bié xià chē.",
+        english: "The train was pulling in. A text arrived. “Don’t get off at the next stop.”",
+      },
+      {
+        hanzi: "是我自己的号码。时间是明天晚上八点。",
+        pinyin: "Shì wǒ zì jǐ de hào mǎ. Shí jiān shì míng tiān wǎn shang bā diǎn.",
+        english: "It was from my own number. The time stamp said eight tomorrow evening.",
+      },
+      {
+        hanzi: "门开了。站在门外的那个人，和我长得一模一样。",
+        pinyin: "Mén kāi le. Zhàn zài mén wài de nà ge rén, hé wǒ zhǎng de yì mú yí yàng.",
+        english: "The doors opened. The person standing outside looked exactly like me.",
+      },
+    ],
+  },
+  {
+    slug: "the-wrong-floor",
+    title: "多出来的一层",
+    titleTranslation: "The Extra Floor",
+    type: "story",
+    hskLevel: "4",
+    level: "intermediate",
+    summary: "The elevator stops one floor above the roof.",
+    excerpt: "我们住的楼只有十二层。昨晚，电梯却停在了十三层。",
+    sections: [
+      {
+        hanzi: "我们住的楼只有十二层。昨晚，电梯却停在了十三层。",
+        pinyin: "Wǒ men zhù de lóu zhǐ yǒu shí èr céng. Zuó wǎn, diàn tī què tíng zài le shí sān céng.",
+        english: "Our building has only twelve floors. Last night the elevator stopped on the thirteenth.",
+      },
+      {
+        hanzi: "门外是我小时候住过的房子。厨房里传来了妈妈的声音。",
+        pinyin: "Mén wài shì wǒ xiǎo shí hou zhù guo de fáng zi. Chú fáng lǐ chuán lái le mā ma de shēng yīn.",
+        english: "Outside was the home I grew up in. I heard Mom in the kitchen.",
+      },
+      {
+        hanzi: "“快来吃饭！”我正要回答，一个小男孩从我身边跑了过去。那是十岁的我。",
+        pinyin: "Kuài lái chī fàn! Wǒ zhèng yào huí dá, yí ge xiǎo nán hái cóng wǒ shēn biān pǎo le guò qu. Nà shì shí suì de wǒ.",
+        english: "“Dinner’s ready!” Just as I was about to answer, a little boy ran past me. It was me at ten.",
+      },
+    ],
+  },
+  {
+    slug: "the-missing-minute",
+    title: "消失的一分钟",
+    titleTranslation: "The Missing Minute",
+    type: "story",
+    hskLevel: "5",
+    level: "intermediate",
+    summary: "Every night at midnight, a minute disappears from the security footage.",
+    excerpt: "连续七天，店里的监控录像都缺了午夜的第一分钟。",
+    sections: [
+      {
+        hanzi: "连续七天，店里的监控录像都缺了午夜的第一分钟。老板决定亲自守夜。",
+        pinyin: "Lián xù qī tiān, diàn lǐ de jiān kòng lù xiàng dōu quē le wǔ yè de dì yī fēn zhōng. Lǎo bǎn jué dìng qīn zì shǒu yè.",
+        english: "For seven nights, the first minute after midnight was missing from the shop’s security footage. The owner decided to stay up and watch.",
+      },
+      {
+        hanzi: "十二点整，一只猫跳上桌子，踩掉了电源。它熟练地打开抽屉，叼走了一条鱼干。",
+        pinyin: "Shí èr diǎn zhěng, yì zhī māo tiào shàng zhuō zi, cǎi diào le diàn yuán. Tā shú liàn de dǎ kāi chōu ti, diāo zǒu le yì tiáo yú gān.",
+        english: "At twelve sharp, a cat jumped on the desk and stepped on the power switch. It deftly opened a drawer and took a dried fish in its mouth.",
+      },
+      {
+        hanzi: "临走前，它还不忘把电源重新打开。",
+        pinyin: "Lín zǒu qián, tā hái bú wàng bǎ diàn yuán chóng xīn dǎ kāi.",
+        english: "Before leaving, it even remembered to switch the power back on.",
+      },
+    ],
+  },
+  {
+    slug: "the-unwritten-review",
+    title: "未写完的书评",
+    titleTranslation: "The Unfinished Review",
+    type: "story",
+    hskLevel: "6",
+    level: "intermediate",
+    summary: "A critic recognizes her own handwriting in a novel that hasn’t been published yet.",
+    excerpt: "出版社寄来的样书里，夹着一篇尚未写完的书评。笔迹是我的。",
+    sections: [
+      {
+        hanzi: "出版社寄来的样书里，夹着一篇尚未写完的书评。笔迹是我的，可我从没读过这部小说。",
+        pinyin: "Chū bǎn shè jì lái de yàng shū lǐ, jiā zhe yì piān shàng wèi xiě wán de shū píng. Bǐ jì shì wǒ de, kě wǒ cóng méi dú guo zhè bù xiǎo shuō.",
+        english: "Tucked inside the advance copy from the publisher was a half-written review. The handwriting was mine, yet I’d never read this novel.",
+      },
+      {
+        hanzi: "书评在一句话中间戛然而止：“最荒谬的情节，莫过于主人公竟然相信……”",
+        pinyin: "Shū píng zài yí jù huà zhōng jiān jiá rán ér zhǐ: Zuì huāng miù de qíng jié, mò guò yú zhǔ rén gōng jìng rán xiāng xìn...",
+        english: "The review stopped abruptly in mid-sentence. “The most absurd twist is that the protagonist actually believes…”",
+      },
+      {
+        hanzi: "我翻到小说的最后一页，接下去的半句话赫然印在纸上：“自己只是个读者。”",
+        pinyin: "Wǒ fān dào xiǎo shuō de zuì hòu yí yè, jiē xià qu de bàn jù huà hè rán yìn zài zhǐ shàng: Zì jǐ zhǐ shì ge dú zhě.",
+        english: "I turned to the last page of the novel. There, in print, was the rest of the sentence. “…that she’s just a reader.”",
+      },
+    ],
+  },
 ];
 
 export const seedStories: SeedStory[] = lessons.map((lesson) => ({

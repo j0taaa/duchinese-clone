@@ -49,6 +49,22 @@ test("public and private libraries, feed selection, seed refresh and ownership",
   const filters = libraryFilters({ q: owner });
   const [published] = (await libraryPage(filters)).stories;
   assert.ok(published);
+  const continuous = { hskLevel: "1" as const, userId: reader, continuous: true, tier: "free" as const };
+  const firstPick = await resolveNextInfiniteStory(continuous);
+  assert.equal(firstPick?.story.id, published.id);
+  const recent = [published.id];
+  const expected = seedStories.filter((story) => story.hskLevel === "1");
+  const slugs = [];
+  for (let index = 0; index < expected.length; index++) {
+    const next = await resolveNextInfiniteStory({ ...continuous, excludeIds: recent });
+    assert.ok(next?.story.isSeeded);
+    slugs.push(next.story.slug);
+    recent.push(next.story.id);
+  }
+  assert.deepEqual(slugs.sort(), expected.map((story) => story.slug).sort());
+  const replay = await resolveNextInfiniteStory({ ...continuous, excludeIds: recent });
+  assert.equal(replay?.story.id, published.id);
+  assert.equal(await prisma.aiGenerationRequest.count({ where: { userId: reader } }), 0);
   assert.equal(await unpublishStory(reader, published.id), 0);
   assert.equal(await getAccessibleStoryBySlug(owner + 1, reader), null);
   const first = await libraryPage(filters, owner, 2);
@@ -59,4 +75,5 @@ test("public and private libraries, feed selection, seed refresh and ownership",
   assert.equal(await unpublishStory(owner, published.id), 1);
   assert.equal((await libraryPage(filters)).stories.length, 0);
   assert.equal(await getAccessibleStoryBySlug(published.slug, reader), null);
+  assert.ok((await findFeedLesson({ ...continuous, userId: owner, excludeIds: recent }))?.story.isSeeded);
 });

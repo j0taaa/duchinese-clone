@@ -12,6 +12,7 @@ import { hskLevelValues } from "@/lib/stories";
 const bodySchema = z.object({
   tier: aiTierSchema,
   hskLevel: z.enum(hskLevelValues),
+  continuous: z.boolean().default(false),
   generate: z.boolean().default(false),
   excludeIds: z.array(z.string().min(1).max(128).regex(/^[a-zA-Z0-9_-]+$/)).max(40).default([]),
 });
@@ -35,7 +36,7 @@ export async function infiniteResponse(request: Request, mobile: boolean) {
     }
     const { story, mode, targetHanzi } = result;
     return NextResponse.json({
-      ok: true, mode, targetHanzi,
+      ok: true, mode, targetHanzi, completed: result.completed ?? false,
       ...(mobile ? { story: { ...serializeStory(story), sections: buildReaderStory(story).tokenizedSections } } : { storyId: story.id, readerStory: buildReaderStory(story) }),
     });
   } catch (error) {

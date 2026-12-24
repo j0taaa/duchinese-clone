@@ -18,7 +18,7 @@ export default function NotFound() {
             className="justify-center pb-5 pt-4 sm:justify-center sm:pt-4"
           />
           <Link
-            href="/"
+            href="/library"
             prefetch={false}
             className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
           >

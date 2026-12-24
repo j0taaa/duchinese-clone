@@ -24,8 +24,9 @@ export default function TabsLayout() {
         },
       })}
     >
-      <Tabs.Screen name="index" options={{ title: "Library", headerTitle: "HanziLane" }} />
-      <Tabs.Screen name="infinite" options={{ title: "Infinite" }} />
+      <Tabs.Screen name="index" options={{ title: "Feed", headerShown: false }} />
+      <Tabs.Screen name="infinite" options={{ href: null }} />
+      <Tabs.Screen name="library" options={{ title: "Library" }} />
       <Tabs.Screen name="vocabulary" options={{ title: "Vocabulary" }} />
       <Tabs.Screen name="generate" options={{ title: "Generate" }} />
       <Tabs.Screen name="my-library" options={{ title: "My Library" }} />
@@ -36,9 +37,9 @@ export default function TabsLayout() {
 
 function getTabIcon(name: string): keyof typeof Ionicons.glyphMap {
   switch (name) {
-    case "index":
+    case "library":
       return "library-outline";
-    case "infinite":
+    case "index":
       return "infinite-outline";
     case "vocabulary":
       return "text-outline";

@@ -56,13 +56,16 @@ export function readStoredReaderPreferences() {
   return parsePreferences(readPreferencesSnapshot());
 }
 
-export function useReaderPreferences() {
+const feedDefaults = { ...defaults, showEnglish: false };
+
+export function useReaderPreferences(feed = false) {
   const snapshot = useSyncExternalStore(subscribeToPreferences, readPreferencesSnapshot, () => null);
-  return parsePreferences(snapshot) ?? defaults;
+  const settings = parsePreferences(snapshot) ?? (feed ? feedDefaults : defaults);
+  return feed ? { ...settings, showCharacters: true } : settings;
 }
 
-export function saveReaderPreference(preference: Preference, enabled: boolean) {
-  const current = readStoredReaderPreferences() ?? defaults;
+export function saveReaderPreference(preference: Preference, enabled: boolean, feed = false) {
+  const current = readStoredReaderPreferences() ?? (feed ? feedDefaults : defaults);
   const snapshot = JSON.stringify({ ...current, [preference]: enabled });
   try {
     window.localStorage.setItem(READER_PREFERENCES_KEY, snapshot);

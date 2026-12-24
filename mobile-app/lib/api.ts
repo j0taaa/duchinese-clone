@@ -239,7 +239,7 @@ export const mobileApi = {
     return apiRequest<InfiniteNextResponse>("/api/mobile/infinite/next", {
       method: "POST",
       token,
-      body: { hskLevel, excludeIds, generate },
+      body: { hskLevel, excludeIds, generate, continuous: !generate },
       signal,
       generates: generate,
     });

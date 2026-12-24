@@ -34,9 +34,21 @@ export function ReaderTokenLine({
 }) {
   if (!showPinyin && !showCharacters) return null;
 
+  // Inline buttons are atomic line boxes. Group trailing punctuation with
+  // the word while preserving each original token index for saved words.
+  const groups: { token: DictionaryToken; index: number; suffix: string }[] = [];
+  tokens.forEach((token, index) => {
+    const previous = groups.at(-1);
+    if (showCharacters && previous && !token.interactive && /^[，。！？；：、…）》】」』”’.,!?;:]+$/u.test(token.text)) {
+      previous.suffix += token.text;
+    } else {
+      groups.push({ token, index, suffix: "" });
+    }
+  });
+
   return (
     <p lang="zh-Hans" className={cn("font-reading", largeText ? "text-4xl sm:text-5xl" : "text-2xl sm:text-3xl", extraSpacing ? "leading-[2.6]" : "leading-loose")}>
-      {tokens.map((token, index) => {
+      {groups.map(({ token, index, suffix }) => {
         const pinyin = showPinyin ? token.pinyin : null;
         if (!showCharacters && !pinyin) return null;
 
@@ -51,7 +63,7 @@ export function ReaderTokenLine({
 
         const position = `${sectionIndex}:${tokenStart + index}`;
 
-        return token.interactive ? (
+        const word = token.interactive ? (
           <button
             key={index}
             type="button"
@@ -75,6 +87,7 @@ export function ReaderTokenLine({
         ) : (
           <span key={index} className="wrap-anywhere">{text}</span>
         );
+        return suffix ? <span key={index} className="inline-block max-w-full">{word}{suffix}</span> : word;
       })}
     </p>
   );

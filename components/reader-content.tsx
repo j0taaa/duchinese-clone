@@ -27,10 +27,11 @@ export type ReaderDisplayPreferences = {
 export type ReaderContentProps = {
   userId?: string;
   completed?: boolean;
+  onFinished?: (id: string) => void;
   story: ReaderStory;
   /** The infinite feed uses slides and may supply a shared toolbar and display settings. */
   variant?: "page" | "slide";
-  externalDisplayState?: ReaderDisplayPreferences;
+  externalDisplayState?: Pick<ReaderDisplayPreferences, "showCharacters" | "showPinyin" | "showEnglish"> & Partial<ReaderDisplayPreferences>;
   suppressToolbar?: boolean;
   heading?: ReactNode;
   footer?: ReactNode;
@@ -63,6 +64,7 @@ export function ReaderContent(props: ReaderContentProps) {
 function ReaderStoryContent({
   userId,
   completed,
+  onFinished,
   story,
   variant = "page",
   externalDisplayState,
@@ -88,7 +90,7 @@ function ReaderStoryContent({
   const studyWord = selectedWord ?? firstWord(story);
   const sheetWord = sheet === "study" ? studyWord : selectedWord;
   const progressRef = useReadingProgress(story.id, Boolean(userId && (showCharacters || showPinyin || showEnglish)));
-  const finish = userId ? <FinishLesson storyId={story.id} completed={completed} /> : null;
+  const finish = userId ? <FinishLesson storyId={story.id} completed={completed} onFinished={onFinished} /> : null;
   const handlers = {
     activeWord,
     selectedWord,
@@ -154,8 +156,8 @@ function ReaderStoryContent({
           showEnglish={showEnglish}
           showCharacters={showCharacters}
           handlers={handlers}
+          finish={finish}
         />
-        {finish}
         {panels}
       </div>
     );

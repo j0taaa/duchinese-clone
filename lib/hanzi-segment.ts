@@ -1,11 +1,14 @@
 import Hanzi from "hanzi";
 
-let started = false;
+// Next can load the page, API and instrumentation in separate bundles.
+// The external dictionary itself is shared across those bundles.
+const runtime = globalThis as typeof globalThis & { hanziReady?: WeakSet<object> };
+const ready = runtime.hanziReady ??= new WeakSet<object>();
 
 export function ensureDictionary() {
-  if (!started) {
+  if (!ready.has(Hanzi)) {
     Hanzi.start();
-    started = true;
+    ready.add(Hanzi);
   }
 }
 

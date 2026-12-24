@@ -1,6 +1,10 @@
 # HanziLane
 
-HanziLane is a graded Chinese reader with tap-to-define words, pinyin, translations, vocabulary tracking, and optional AI-generated lessons. The twelve starter lessons cover HSK 1–6. [Mobile setup](mobile-app/README.md) covers the Expo client.
+HanziLane is a graded Chinese reader with tap-to-define words, pinyin, translations, vocabulary tracking, and optional AI-generated lessons. The eighteen starter lessons cover HSK 1–6. [Mobile setup](mobile-app/README.md) covers the Expo client.
+
+The web and Expo apps open on a story at the last selected HSK level (HSK 1 by default). Swipe up for another story or a short guided conversation, sideways for the next section, or tap the title for the full reader. Search and filters are available under Library at `/library`. The original `/infinite` entry point still works.
+
+The feed prefers unread community publications and also includes standalone starter episodes and public series openers. It rotates through a finite catalog, with the least recent story returning once the available choices run out. The web client remembers the level and last public story per level in device cookies. Only the active story counts toward progress. Scrolling never generates content or spends credits.
 
 The reader saves the last visible section for signed-in readers. Marking a lesson complete updates the library and Infinite feed. Save words with their sentence and pronunciation for spaced review. Listening uses available device voices. Download a public lesson from the web reader to keep a standalone HTML copy with definitions. This file remains on the device after sign-out. Keep it private if you share a device.
 

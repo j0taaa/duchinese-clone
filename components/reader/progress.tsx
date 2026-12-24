@@ -71,7 +71,9 @@ export function useReadingProgress(storyId: string, enabled: boolean) {
   return ref;
 }
 
-export function FinishLesson({ storyId, completed }: { storyId: string; completed?: boolean }) {
+export function FinishLesson({ storyId, completed, onFinished }: {
+  storyId: string; completed?: boolean; onFinished?: (id: string) => void;
+}) {
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const router = useRouter();
   async function finish() {
@@ -79,7 +81,8 @@ export function FinishLesson({ storyId, completed }: { storyId: string; complete
     try {
       await report(storyId, { completed: true });
       setState("saved");
-      router.refresh();
+      if (onFinished) onFinished(storyId);
+      else router.refresh();
     } catch {
       setState("error");
     }

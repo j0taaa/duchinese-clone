@@ -52,7 +52,7 @@ export function ReaderLayout({
             <header key="story-heading" className="border-b border-border pb-6 sm:pb-8">
               <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
                 <Link
-                  href="/"
+                  href="/library"
                   prefetch={false}
                   className="inline-flex min-h-9 items-center gap-2 rounded-full pr-3 text-sm font-medium text-muted-foreground hover:text-foreground"
                 >

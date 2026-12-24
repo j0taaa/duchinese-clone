@@ -111,7 +111,8 @@ export async function resolveNextInfiniteStory(input: {
   generate?: boolean;
   requestKey?: string | null;
   excludeIds?: string[];
-}): Promise<{ mode: InfiniteFeedMode; story: AppStory; targetHanzi?: string } | null> {
+  continuous?: boolean;
+}): Promise<{ mode: InfiniteFeedMode; story: AppStory; completed?: boolean; targetHanzi?: string } | null> {
   if (input.generate) {
     if (!input.userId) throw new AiGenerationError(401, "Sign in to generate a lesson.");
     return { mode: "generated", story: await generatePrivateStory({ ...input, userId: input.userId }) };

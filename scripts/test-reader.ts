@@ -5,6 +5,8 @@ import { alignPinyin, tokenizeChineseTextWithPinyin } from "@/lib/dictionary";
 import { offlineLesson } from "@/lib/offline-lesson";
 import { seedStories } from "@/lib/seed-stories";
 import { scheduleReview } from "@/lib/word-review";
+import { conversations } from "@/shared/conversations";
+import { emptyFeed, addStory } from "@/shared/feed";
 import { matchesPinyin } from "@/shared/pinyin";
 
 test("all starter sections preserve alignment, including rhotic 儿", () => {
@@ -55,4 +57,46 @@ test("standalone downloads contain an escaped glossary and reject private storie
   assert.match(html, /&lt;img&gt;/);
   assert.match(html, /href="#term-0-0"/);
   assert.throws(() => offlineLesson({ ...story, visibility: "private_user" }));
+});
+
+test("the first swipe works offline after rendering, and the feed keeps a bounded window", () => {
+  const story = { id: "first", hskLevel: "1" as const };
+  let feed = addStory(emptyFeed<typeof story>(), story);
+  assert.equal(feed.items.length, 2);
+  assert.ok("chat" in feed.items[1]);
+  for (let i = 0; i < 90; i++) {
+    feed = addStory(feed, { ...story, id: String(i) });
+    assert.ok(feed.items.length <= 18);
+    const start = feed.items[0].key;
+    feed.items.forEach((item, index) => assert.equal(item.key, start + index));
+  }
+  assert.equal(feed.recent.length, 40);
+  assert.equal(feed.recent[0], "50");
+  feed = addStory(feed, { ...story, id: "51" });
+  assert.equal(feed.recent.at(-1), "51");
+  assert.equal(new Set(feed.recent).size, 40);
+});
+
+test("a single available story always has a conversation between replays", () => {
+  const story = { id: "only", hskLevel: "6" as const };
+  let feed = emptyFeed<typeof story>();
+  for (let i = 0; i < 10; i++) feed = addStory(feed, story);
+  assert.deepEqual(feed.recent, ["only"]);
+  for (let i = 1; i < feed.items.length; i++) {
+    assert.notEqual("chat" in feed.items[i], "chat" in feed.items[i - 1]);
+  }
+});
+
+test("every conversation offers different responses and complete reading help", () => {
+  for (const chats of Object.values(conversations)) {
+    assert.ok(chats.length >= 2);
+    for (const { prompt, options } of chats) {
+      assert.equal(options.length, 2);
+      assert.notEqual(options[0][1][0], options[1][1][0]);
+      for (const [hanzi, pinyin, english] of [prompt, ...options.flat()]) {
+        assert.ok(english.trim());
+        assert.equal(alignPinyin(hanzi, pinyin).length, hanzi.match(/\p{Script=Han}/gu)?.length, hanzi);
+      }
+    }
+  }
 });
