@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, AppState, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ActivityIndicator, AppState, FlatList, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useIsFocused } from "@react-navigation/native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -7,6 +7,7 @@ import { router, Tabs } from "expo-router";
 import * as Speech from "expo-speech";
 
 import { ReaderSectionCard } from "@/components/ReaderSectionCard";
+import { splitSection } from "@/lib/story-pages";
 import { mobileApi } from "@/lib/api";
 import { feedLevelKey, useMobileApp } from "@/lib/mobile-app-context";
 import { colors } from "@/lib/theme";
@@ -143,10 +144,9 @@ function Stream({ level, story, display, setDisplay }: {
 
 function Story({ story, active, display }: { story: ReaderStory; active: boolean; display: Display }) {
   const { markRead, recordView, readStoryIds, isSignedIn } = useMobileApp();
+  const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
+  const { fontScale } = useWindowDimensions();
   const [section, setSection] = useState(0);
-  const [width, setWidth] = useState(0);
-  const pages = useRef<ScrollView>(null);
-  const last = section === story.sections.length - 1;
   const done = readStoryIds.includes(story.id);
 
   useEffect(() => {
@@ -156,12 +156,6 @@ function Story({ story, active, display }: { story: ReaderStory; active: boolean
     return () => { void Speech.stop(); };
   }, [active, recordView, story.id]);
 
-  useEffect(() => {
-    if (!active) return;
-    const timer = setTimeout(() => markRead({ storyId: story.id, sectionIndex: section }), 1200);
-    return () => clearTimeout(timer);
-  }, [active, markRead, story.id, section]);
-
   return (
     <>
       <Pressable style={styles.title} accessibilityRole="link"
@@ -169,66 +163,111 @@ function Story({ story, active, display }: { story: ReaderStory; active: boolean
         <Text numberOfLines={1} style={styles.hanzi}>{story.title} ↗</Text>
         <Text numberOfLines={1} style={styles.muted}>{story.titleTranslation}{story.authorName && " · " + story.authorName}</Text>
       </Pressable>
-      <View style={styles.flex} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
-        {width > 0 && (
-          <ScrollView ref={pages} horizontal pagingEnabled showsHorizontalScrollIndicator={false}
-            scrollEventThrottle={32}
-            onScroll={({ nativeEvent }) => {
-              const index = Math.round(nativeEvent.contentOffset.x / width);
-              if (index !== section && index >= 0 && index < story.sections.length) {
-                setSection(index);
-                void Speech.stop();
-              }
-            }}>
-            {story.sections.map((part, index) => (
-              <Overflow key={index} width={width}>
-                <ReaderSectionCard inline section={part} showCharacters showPinyin={display.pinyin} showEnglish={display.english} />
-              </Overflow>
-            ))}
-          </ScrollView>
-        )}
-      </View>
-      <View style={[styles.row, { justifyContent: "center" }]}>
-        {story.sections.length > 1 && (
-          <>
-            <Pressable disabled={!section} accessibilityLabel="Previous page" accessibilityRole="button"
-              onPress={() => pages.current?.scrollTo({ x: (section - 1) * width })}>
-              <Text style={[styles.arrow, !section && styles.disabled]}>‹</Text>
-            </Pressable>
-            <Text style={styles.muted}>{section + 1} / {story.sections.length}</Text>
-            <Pressable disabled={last} accessibilityLabel="Next page" accessibilityRole="button"
-              onPress={() => pages.current?.scrollTo({ x: (section + 1) * width })}>
-              <Text style={[styles.arrow, last && styles.disabled]}>›</Text>
-            </Pressable>
-          </>
-        )}
-        {last && isSignedIn && (
-          <Pressable disabled={done} accessibilityRole="button" onPress={() => markRead({ storyId: story.id, completed: true })}>
-            <Text style={styles.action}>{done ? "Completed" : "Finish"}</Text>
-          </Pressable>
+      <View style={styles.flex} onLayout={({ nativeEvent: { layout } }) => setSize(layout)}>
+        {width > 0 && height > 0 && (
+          <StoryPages key={[width, height, fontScale, display.pinyin, display.english].join("-")}
+            story={story} active={active} display={display} width={width} height={height}
+            initialSection={section} onSection={setSection}
+            finish={isSignedIn ? (
+              <Pressable disabled={done} accessibilityRole="button" onPress={() => markRead({ storyId: story.id, completed: true })}>
+                <Text style={styles.action}>{done ? "Completed" : "Finish"}</Text>
+              </Pressable>
+            ) : null} />
         )}
       </View>
     </>
   );
 }
 
-// Let a vertical swipe reach the outer pager whenever the text fits.
-function Overflow({ children, width }: { children: ReactNode; width?: number }) {
-  const [height, setHeight] = useState(0);
-  const [content, setContent] = useState(0);
+function StoryPages({ story, active, display, width, height, initialSection, onSection, finish }: {
+  story: ReaderStory; active: boolean; display: Display; width: number; height: number;
+  initialSection: number; onSection: (index: number) => void;
+  finish: React.ReactNode;
+}) {
+  const { markRead } = useMobileApp();
+  const pages = useRef<ScrollView>(null);
+  const [parts, setParts] = useState(() => story.sections.map((section, index) => ({
+    key: index + ":0", index, offset: 0, section: { ...section,
+      pinyin: display.pinyin ? section.pinyin : "", english: display.english ? section.english : "" },
+  })));
+  const [current, setCurrent] = useState(initialSection + ":0");
+  const page = parts.findIndex(part => part.key === current);
+  const { index } = parts[page];
+  const last = page === parts.length - 1;
+  const endOfSection = parts[page + 1]?.index !== index;
+  const available = Math.max(1, height - 54);
+
+  // An earlier paragraph can split after this one has mounted. Follow the
+  // selected fragment by key so that late measurements never skip text.
+  useLayoutEffect(() => {
+    pages.current?.scrollTo({ x: page * width, animated: false });
+  }, [page, parts, width]);
+
+  useEffect(() => {
+    if (!active || !endOfSection) return;
+    const timer = setTimeout(() => markRead({ storyId: story.id, sectionIndex: index }), 1200);
+    return () => clearTimeout(timer);
+  }, [active, index, endOfSection, markRead, story.id]);
+
+  function fit(key: string, measured: number) {
+    if (measured <= available || available <= 0) return;
+    setParts(previous => {
+      const i = previous.findIndex(part => part.key === key);
+      if (i < 0) return previous;
+      const item = previous[i];
+      const halves = splitSection(item.section);
+      if (!halves) return previous;
+      const [left, right] = halves;
+      const offset = item.offset + left.hanzi.length + left.pinyin.length + left.english.length;
+      return [...previous.slice(0, i), { ...item, section: left },
+        { ...item, key: item.index + ":" + offset, offset, section: right },
+        ...previous.slice(i + 1)];
+    });
+  }
+
   return (
-    <ScrollView style={{ width }} nestedScrollEnabled bounces={false} contentContainerStyle={styles.center}
-      onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
-      onContentSizeChange={(_, size) => setContent(size)} scrollEnabled={content > height + 1}>
-      {children}
-    </ScrollView>
+    <>
+      <ScrollView ref={pages} horizontal pagingEnabled showsHorizontalScrollIndicator={false}
+        style={{ height: available, flexGrow: 0 }} scrollEventThrottle={32}
+        onMomentumScrollEnd={({ nativeEvent }) => {
+          const next = parts[Math.round(nativeEvent.contentOffset.x / width)];
+          if (!next || next.key === current) return;
+          setCurrent(next.key);
+          onSection(next.index);
+          void Speech.stop();
+        }}>
+        {parts.map(part => (
+          <View key={part.key} style={{ width, height: available, justifyContent: "center", overflow: "hidden" }}>
+            <View key={part.section.hanzi.length + part.section.pinyin.length + part.section.english.length} style={{ paddingHorizontal: 20, flexShrink: 0 }} onLayout={({ nativeEvent }) => fit(part.key, nativeEvent.layout.height)}>
+              <ReaderSectionCard inline section={part.section} audioText={story.sections[part.index].hanzi}
+                showCharacters={!!part.section.hanzi} showPinyin={!!part.section.pinyin} showEnglish={!!part.section.english} />
+            </View>
+          </View>
+        ))}
+      </ScrollView>
+      <View style={[styles.row, { justifyContent: "center" }]}>
+        {parts.length > 1 && (
+          <>
+            <Pressable disabled={!page} accessibilityLabel="Previous page" accessibilityRole="button"
+              onPress={() => pages.current?.scrollTo({ x: (page - 1) * width })}>
+              <Text style={[styles.arrow, !page && styles.disabled]}>‹</Text>
+            </Pressable>
+            <Text style={styles.muted}>{page + 1} / {parts.length}</Text>
+            <Pressable disabled={last} accessibilityLabel="Next page" accessibilityRole="button"
+              onPress={() => pages.current?.scrollTo({ x: (page + 1) * width })}>
+              <Text style={[styles.arrow, last && styles.disabled]}>›</Text>
+            </Pressable>
+          </>
+        )}
+        {last && finish}
+      </View>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
-  center: { flexGrow: 1, justifyContent: "center", padding: 20, gap: 14 },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 5 },
   title: { paddingHorizontal: 20, paddingVertical: 10, gap: 4 },
   hanzi: { fontSize: 22, lineHeight: 31, color: colors.text, fontWeight: "600" },

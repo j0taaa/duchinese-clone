@@ -64,19 +64,43 @@
   scroll-snap-stop:always;
   padding-inline:var(--gutter);
 }
-.lane-content { position:relative; min-height:0; flex:1; display:flex; flex-direction:column; overflow-y:auto; scroll-padding-block:8px; }
-.lane-body {
-  flex:none;
-  display:flex;
-  flex-direction:column;
-  padding-block:16px;
-  gap:22px;
+.lane-heading { flex:none; padding-block:14px; }
+.lane-content {
+  position:relative;
+  min-height:0;
+  flex:1;
+  margin-inline:calc(-1 * var(--gutter));
+  overflow-x:auto;
+  overflow-y:hidden;
+  overscroll-behavior-x:contain;
+  scroll-snap-type:x mandatory;
 }
+.lane-body {
+  margin-inline:var(--gutter);
+  height:calc(100% - 12px);
+  margin-block:6px;
+  column-count:1;
+  column-gap:calc(2 * var(--gutter));
+  column-fill:auto;
+}
+.lane-paragraph { break-inside:avoid; }
+.lane-paragraph + .lane-paragraph { margin-top:18px; }
+.lane-page-stop {
+  position:absolute;
+  top:0;
+  width:100%;
+  height:100%;
+  pointer-events:none;
+  scroll-snap-align:start;
+  scroll-snap-stop:always;
+}
+.lane-page-stop span { position:absolute; inset:0; }
 .lane-heading>div { min-width:0; overflow-wrap:anywhere; }
+.lane-heading h2, .lane-heading>div>span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .lane-heading h2 { font:600 clamp(22px,5.8cqw,28px)/1.35 var(--font-reading,serif); }
 .lane-heading>div>span { font-size:14px; color:var(--muted-foreground); }
 .lane-meta { margin-left:auto; font-size:13px; color:var(--muted-foreground); }
-.lane-body .font-reading { font-size:clamp(24px,6.8cqw,32px); line-height:1.78; text-wrap:pretty; }
+.lane-body .font-reading { font-size:clamp(24px,6.8cqw,32px); line-height:1.78; orphans:1; widows:1; }
 .lane-body [data-token-button] {
   min-width:0;
   min-height:0;
@@ -88,11 +112,15 @@
   font:450 clamp(12px,3.3cqw,15px)/1.2 var(--font-geist-sans), sans-serif;
   color:var(--primary);
 }
-.lane-english { overflow-wrap:anywhere; font-size:clamp(16px,4cqw,18px); line-height:1.5; color:var(--muted-foreground); margin-top:10px; text-wrap:pretty; }
+.lane-english { overflow-wrap:anywhere; font-size:clamp(16px,4cqw,18px); line-height:1.5; color:var(--muted-foreground); margin-top:10px; orphans:2; widows:2; }
 .lane-episode { align-self:center; background:var(--primary); color:var(--primary-foreground); padding-inline:16px; }
 .lane-footer { height:56px; gap:4px; border-top:1px solid var(--border); }
 .lane-footer button, .lane-footer a { min-width:40px; padding-inline:8px; }
-.lane-footer a { margin-right:auto; margin-left:-6px; }
+.lane-footer a { margin-left:-6px; }
+.lane-footer > [aria-label="Previous lesson"] { margin-left:auto; }
+.lane-pager { display:flex; align-items:center; margin-left:auto; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.lane-pager span { min-width:52px; text-align:center; }
+.lane-pager button:disabled { opacity:.3; }
 .lane-footer button:last-child { margin-right:-6px; }
 .lane-status { height:100%; display:grid; place-items:center; }
 .lane-retry { background:var(--accent); color:var(--accent-foreground); padding:9px; border-radius:var(--radius); }
@@ -107,8 +135,26 @@
   .lane-tools { height:46px; }
   .lane-heading h2 { font-size:19px; }
   .lane-heading .story-mark { width:38px; height:38px; font-size:23px; }
-  .lane-body { gap:10px; padding-block:8px; }
+  .lane-heading { padding-block:6px; }
+  .lane-paragraph + .lane-paragraph { margin-top:12px; }
   .lane-body .font-reading { font-size:21px; }
   .lane-english { margin-top:2px; font-size:13px; }
   .lane-footer { height:42px; }
+}
+
+@container (max-width:460px) {
+  .lane-footer a span, .lane-footer > button span { display:none; }
+  .lane-footer { gap:0; }
+}
+@container (max-height:455px) {
+  .lane-heading>div>span, .lane-heading .story-mark { display:none; }
+  .lane-heading { padding-block:4px; }
+}
+@container (max-height:350px) {
+  .lane-heading { display:none; }
+  .lane-tools, .lane-footer { height:38px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  /* The global duration override can briefly transition font metrics on resize. */
+  .lane-feed, .lane-feed * { transition-property:none; }
 }

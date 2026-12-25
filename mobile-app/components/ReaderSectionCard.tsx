@@ -8,12 +8,14 @@ import type { ReaderToken, StorySection } from "@/types/content";
 export function ReaderSectionCard({
   section,
   inline,
+  audioText = section.hanzi,
   showCharacters,
   showPinyin,
   showEnglish,
 }: {
   section: StorySection;
   inline?: boolean;
+  audioText?: string;
   showCharacters: boolean;
   showPinyin: boolean;
   showEnglish: boolean;
@@ -26,7 +28,7 @@ export function ReaderSectionCard({
     setSpeechError(false);
     try {
       await Speech.stop();
-      Speech.speak(section.hanzi, {
+      Speech.speak(audioText, {
         language: "zh-CN",
         rate,
         onStart: () => setSpeaking(true),

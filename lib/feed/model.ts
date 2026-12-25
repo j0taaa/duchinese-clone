@@ -1,7 +1,7 @@
 import type { TokenizedStorySection } from "@/lib/dictionary";
 import type { HskLevel } from "@/lib/stories";
 
-export type Cue = { id: string; part: number };
+export type Cue = { id: string; part: number; offset?: number };
 export type History = {
   recent: string[];
   liked: string[];

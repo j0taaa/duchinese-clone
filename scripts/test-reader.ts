@@ -154,3 +154,13 @@ test("restore keeps valid paragraphs and resets stale or unrelated positions", a
   assert.equal(restore(lesson, { id: "story", part: 8 }).part, 0);
   assert.deepEqual(restore(lesson, { id: "other", part: 4 }), { id: "story", part: 0 });
 });
+
+test("short paragraphs share pages and split paragraphs count only on their last page", async () => {
+  const { pageFor, storyPages } = await import("@/lib/feed/pages");
+  const pages = storyPages([{first:0,last:0}, {first:0,last:2}, {first:2,last:2}, {first:3,last:3}]);
+  assert.deepEqual(pages.map(p => p.ends), [[0], [], [1, 2], [3]]);
+  assert.equal(pageFor(pages, 1), 0);
+  assert.equal(pageFor(pages, 2), 2);
+  assert.equal(pageFor(pages, 1, 9), 2);
+  for (const [index, {part, offset}] of pages.entries()) assert.equal(pageFor(pages, part, offset), index);
+});

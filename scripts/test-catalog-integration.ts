@@ -134,3 +134,9 @@ test("legacy story choices become paragraph bookmarks exactly once", async () =>
   assert.deepEqual(migrated.paused, [{ id: "b", part: 3 }, { id: "c", part: 6 }]);
   assert.deepEqual(readMemory(JSON.stringify(migrated)), migrated);
 });
+
+test("a page inside a long paragraph survives the feed cookie round trip", async () => {
+  const { readMemory } = await import("@/lib/feed/server");
+  const history = { recent: [], liked: [], skipped: [], cue: { id: "story", part: 0, offset: 2 } };
+  assert.deepEqual(readMemory(JSON.stringify(history)), history);
+});

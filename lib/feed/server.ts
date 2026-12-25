@@ -11,9 +11,10 @@ import { visibleStoriesWhere } from "@/lib/story-visibility";
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 // Older bookmarks used one turn for what are now two paragraphs.
 const cue = z.object({
-  id, part: z.int().min(0).max(10000),
+  id, part: z.int().min(0).max(10000), offset: z.int().min(0).max(10000).optional(),
   answers: z.array(z.union([z.literal(0), z.literal(1)])).max(64).optional(),
-}).transform(({ id, part, answers }) => ({
+}).transform(({ id, part, offset, answers }) => ({
+  ...(offset ? { offset } : {}),
   id, part: answers?.length ? part * 2 + Number(answers.length > part) : part,
 }));
 const memory = z.object({
