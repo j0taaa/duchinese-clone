@@ -11,7 +11,6 @@ import { mobileApi } from "@/lib/api";
 import { feedLevelKey, useMobileApp } from "@/lib/mobile-app-context";
 import { colors } from "@/lib/theme";
 import { hskLevels, type HskLevel, type ReaderStory } from "@/types/content";
-import { conversations, type Conversation, type Line } from "../../../shared/conversations";
 import { addStory, emptyFeed, type FeedItem } from "../../../shared/feed";
 
 
@@ -110,11 +109,7 @@ function Stream({ level, story, display, setDisplay }: {
             scrollEventThrottle={16}
             renderItem={({ item }) => (
               <View style={{ height }}>
-                {"story" in item ? (
-                  <Story story={item.story} active={focused && foreground && active === item.key} display={display} />
-                ) : (
-                  <ConversationSlide chat={conversations[level][item.chat]} display={display} />
-                )}
+                <Story story={item.story} active={focused && foreground && active === item.key} display={display} />
               </View>
             )}
           />
@@ -230,44 +225,6 @@ function Overflow({ children, width }: { children: ReactNode; width?: number }) 
   );
 }
 
-function ChatLine({ line, display }: { line: Line; display: Display }) {
-  return (
-    <>
-      <Text style={styles.hanzi}>{line[0]}</Text>
-      {display.pinyin && <Text style={styles.muted}>{line[1]}</Text>}
-      {display.english && <Text style={styles.muted}>{line[2]}</Text>}
-    </>
-  );
-}
-
-function ConversationSlide({ chat, display }: { chat: Conversation; display: Display }) {
-  const [choice, setChoice] = useState<number>();
-  return (
-    <Overflow>
-      <Text style={styles.action}>{chat.scene}</Text>
-      <View style={styles.message}><ChatLine line={chat.prompt} display={display} /></View>
-      {choice === undefined ? (
-        <>
-          <Text style={[styles.muted, { textAlign: "right" }]}>Your reply</Text>
-          {chat.options.map(([reply], index) => (
-            <Pressable key={index} accessibilityRole="button" style={[styles.message, styles.reply]} onPress={() => setChoice(index)}>
-              <ChatLine line={reply} display={display} />
-            </Pressable>
-          ))}
-        </>
-      ) : (
-        <>
-          <View style={[styles.message, styles.reply]}><ChatLine line={chat.options[choice][0]} display={display} /></View>
-          <View style={styles.message} accessibilityLiveRegion="polite"><ChatLine line={chat.options[choice][1]} display={display} /></View>
-          <Pressable accessibilityRole="button" onPress={() => setChoice(undefined)}>
-            <Text style={styles.action}>Try another reply</Text>
-          </Pressable>
-        </>
-      )}
-    </Overflow>
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
@@ -280,6 +237,4 @@ const styles = StyleSheet.create({
   arrow: { width: 44, textAlign: "center", lineHeight: 44, fontSize: 24, color: colors.text },
   disabled: { opacity: 0.25 },
   selected: { backgroundColor: colors.accentSoft, color: "#923d30", borderRadius: 24 },
-  message: { alignSelf: "flex-start", maxWidth: "94%", backgroundColor: colors.background, padding: 14, gap: 4, borderRadius: 18 },
-  reply: { alignSelf: "flex-end", backgroundColor: colors.accentSoft },
 });

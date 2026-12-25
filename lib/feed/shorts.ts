@@ -1,5 +1,5 @@
 import type { HskLevel } from "@/lib/stories";
-import type { Line } from "@/shared/conversations";
+import type { Line } from "@/lib/feed/episodes";
 
 // Short interludes can reuse a character or expression without retelling a plot.
 type Column = { slug: string; level: HskLevel; title: string; label: string; motif: string; tone: string; lines: Line[] };

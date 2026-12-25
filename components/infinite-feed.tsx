@@ -80,7 +80,7 @@ export function InfiniteFeed({ initialLevel: level, initial, userId, history, sn
 
   useEffect(() => {
     // Browser Back can reuse an old server component payload. Refresh before
-    // any impression overwrites the newer choices written by the last visit.
+    // any impression overwrites the newer bookmarks written by the last visit.
     if (!lastEntered.current) {
       try {
         const raw = document.cookie.split("; ").find(pair => pair.startsWith(key + "="));
@@ -121,19 +121,20 @@ export function InfiniteFeed({ initialLevel: level, initial, userId, history, sn
   }, [key, currentId]);
 
   function update(cue: Cue) {
-    if (!current || cue.id !== currentId) return;
+    if (stale.current || !current || cue.id !== currentId) return;
     const h = memory.current;
     if (lastEntered.current) lastEntered.current.engaged = true;
     h.liked = remember(h.liked, cue.id, 6);
     h.skipped = h.skipped.filter(id => id !== cue.id);
-    // Keep the last section until the reader has actually seen its ending.
-    bookmark(h, cue, cue.part === 0 && !cue.answers.length);
+    bookmark(h, cue, cue.part === 0);
     saveHistory(key, h);
     setItems(old => old.map(item => item.key === active ? { ...item, cue } : item));
   }
 
   function finish() {
-    if (!current || !savedCue(memory.current, current.lesson.id)) return;
+    if (stale.current || !current) return;
+    if (lastEntered.current) lastEntered.current.engaged = true;
+    if (!savedCue(memory.current, current.lesson.id)) return;
     bookmark(memory.current, current.cue, true);
     saveHistory(key, memory.current);
   }
@@ -234,7 +235,11 @@ export function InfiniteFeed({ initialLevel: level, initial, userId, history, sn
           onKeyDown={e => {
             if (e.key === "ArrowUp" || e.key === "ArrowDown") {
               e.preventDefault();
-              move(e.key === "ArrowDown" ? 1 : -1);
+              const step = e.key === "ArrowDown" ? 1 : -1;
+              const text = e.currentTarget.querySelector<HTMLElement>("article:not([inert]) .lane-content");
+              if (text && (step > 0 ? text.scrollTop + text.clientHeight < text.scrollHeight - 1 : text.scrollTop > 1)) {
+                text.scrollBy({ top: step * 60 });
+              } else move(step);
             }
           }}>
           {items.map(item => (

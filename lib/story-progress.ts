@@ -1,4 +1,3 @@
-import { readingSections } from "@/lib/feed/episodes";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { storySectionsSchema } from "@/lib/stories";
@@ -12,10 +11,10 @@ export async function markStoryRead(userId: string, storyId: string, progress: P
   const { sectionIndex, completed } = progress;
   const story = await prisma.story.findFirst({
     where: { id: storyId, ...visibleStoriesWhere(userId) },
-    select: { sections: true, isSeeded: true, slug: true },
+    select: { sections: true },
   });
   if (!story) return false;
-  const section = sectionIndex === undefined ? undefined : readingSections(story, storySectionsSchema.parse(story.sections))[sectionIndex];
+  const section = sectionIndex === undefined ? undefined : storySectionsSchema.parse(story.sections)[sectionIndex];
   if (sectionIndex !== undefined && !section) return false;
   // Dictionary initialization can be expensive on a cold start. Keep it outside the row lock.
   const entries = section ? [...countTrackedVocabularyOccurrences(section.hanzi)].sort(([a], [b]) => a.localeCompare(b)) : [];

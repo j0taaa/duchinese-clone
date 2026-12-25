@@ -24,6 +24,7 @@ export function useReadingProgress(storyId: string, enabled: boolean, onEnd?: ()
   useEffect(() => {
     const root = ref.current;
     if ((!enabled && !observeEnd) || !root || !("IntersectionObserver" in window)) return;
+    const targets = "[data-reader-section], [data-feed-end]";
     const reported = new WeakSet<Element>();
     const timers = new Map<Element, number>();
 
@@ -44,26 +45,23 @@ export function useReadingProgress(storyId: string, enabled: boolean, onEnd?: ()
           if (!element.isConnected || document.hidden || reported.has(element)) return;
           reported.add(element);
           if (completed) reachedEnd();
-          if (enabled) void report(storyId, { sectionIndex, completed: completed || undefined })
+          if (enabled) void report(storyId, completed ? { completed: true } : { sectionIndex })
             .catch(() => reported.delete(element));
         }
-        // An explicit last choice or Continue already supplies intent. Passive
-        // impressions, including the transcript, still require reading time.
-        if (element.getAttribute("data-feed-end") === "explicit") record();
-        else timers.set(element, window.setTimeout(record, 1200));
+        timers.set(element, window.setTimeout(record, 1200));
       }
     }, { threshold: 0.35 });
 
     function refresh() {
       observer.disconnect();
       timers.forEach((_, element) => cancel(element));
-      if (!document.hidden) root?.querySelectorAll("[data-reader-section]").forEach((node) => observer.observe(node));
+      if (!document.hidden) root?.querySelectorAll(targets).forEach((node) => observer.observe(node));
     }
 
     const mutations = new MutationObserver((records) => {
       if (records.some((record) => record.type === "attributes" ||
           [...record.addedNodes, ...record.removedNodes].some((node) =>
-            node instanceof Element && (node.matches("[data-reader-section]") || node.querySelector("[data-reader-section]"))))) {
+            node instanceof Element && (node.matches(targets) || node.querySelector(targets))))) {
         refresh();
       }
     });

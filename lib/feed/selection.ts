@@ -41,7 +41,7 @@ export function profile(row: Candidate) {
   const pairs = new Set<string>();
   for (let k = 1; k < plain.length; k++) pairs.add(plain.slice(k - 1, k + 1));
   return { id: row.id, format, tone, motif, pairs, group: row.seriesGroupSlug,
-    interactive: !!episode, serial: (episode?.rounds.length ?? 0) >= 8,
+    featured: !!episode, longStory: (episode?.lines.length ?? 0) >= 16,
     sequel: !row.isSeeded && (row.seriesEpisode ?? 0) > 1, community: !row.isSeeded };
 }
 
@@ -91,8 +91,8 @@ export function selectBatch(
         - (completed.has(c.id) ? 3 : 0)
         + (explore ? 0 : Math.max(-3, Math.min(3, affinity(liked) - affinity(skipped))))
         + (focus.has(c.id) ? 1.5 : 0)
-        + (c.serial && !seen.length ? 30 : 0)
-        + (c.community ? 3 : 0) + (c.interactive ? 1 : 0) + random() * 2;
+        + (c.longStory && !seen.length ? 30 : 0)
+        + (c.community ? 3 : 0) + (c.featured ? 1 : 0) + random() * 2;
       return { id: c.id, score };
     });
     ranked.sort((a, b) => b.score - a.score);

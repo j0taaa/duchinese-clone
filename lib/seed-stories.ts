@@ -1,5 +1,5 @@
 import { columns } from "@/lib/feed/shorts";
-import { asSection, episodes, readingEdition } from "@/lib/feed/episodes";
+import { asSection, episodes } from "@/lib/feed/episodes";
 import { mapHskLevelToStoryLevel, type SeedStory } from "@/lib/stories";
 
 // Bundled starter lessons. Server-only data: kept out of lib/stories.ts so client components
@@ -556,7 +556,7 @@ for (const { slug, level, title, label, lines } of columns) {
 }
 
 for (const episode of episodes) {
-  const sections = readingEdition(episode);
+  const sections = episode.lines.map(asSection);
   lessons.push({
     slug: episode.slug, title: episode.title, titleTranslation: episode.label,
     type: "dialogue", hskLevel: episode.level, level: mapHskLevelToStoryLevel(episode.level),

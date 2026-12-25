@@ -78,7 +78,7 @@ test("public and private libraries, feed selection, seed refresh and ownership",
   assert.ok((await findFeedLesson({ ...continuous, userId: owner, excludeIds: recent }))?.story.isSeeded);
 });
 
-test("interactive feed resumes a public branch, respects unpublishing and requires explicit series continuation", {
+test("reading feed resumes a public story, respects unpublishing and requires explicit series continuation", {
   skip: !process.env.TEST_DATABASE_URL,
 }, async t => {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
@@ -95,9 +95,12 @@ test("interactive feed resumes a public branch, respects unpublishing and requir
     await prisma.$disconnect();
   });
   const [first] = await loadFeed("1",memory,owner);
-  assert.ok(first.rounds >= 4);
-  const altIndex = first.sections.length - 2;
-  assert.ok(await markStoryRead(owner,first.id,{sectionIndex:altIndex}));
+  const story = seedStories.find(s => s.slug === first.slug)!;
+  assert.equal(first.slug, "breakfast-hotline");
+  assert.deepEqual(first.sections.map(s => s.hanzi), story.sections.map(s => s.hanzi));
+  assert.ok(!("rounds" in first));
+  assert.ok(await markStoryRead(owner, first.id, { sectionIndex: first.sections.length - 1 }));
+  assert.equal(await markStoryRead(owner, first.id, { sectionIndex: first.sections.length }), false);
   const ids: string[] = [];
   for (const seriesEpisode of [1,2,3]) {
     const s=await prisma.story.create({data:{
@@ -110,8 +113,8 @@ test("interactive feed resumes a public branch, respects unpublishing and requir
   await prisma.story.createMany({data:Array.from({length:401},(_,i) => ({
     ...seedStories[0], slug:owner+"-new-"+i, authorUserId:owner, visibility:"public_user" as const,
   }))});
-  assert.ok((await loadFeed("1",memory,owner))[0].rounds >= 4);
-  const resume = (id:string) => loadFeed("1",{...memory,cue:{id,part:1,answers:[]}},owner,[],true);
+  assert.equal((await loadFeed("1",memory,owner))[0].id, first.id);
+  const resume = (id:string) => loadFeed("1",{...memory,cue:{id,part:1}},owner,[],true);
   assert.equal((await resume(ids[0]))[0].nextId,ids[1]);
   const [second] = await loadFeed("1",memory,owner,[],false,ids[0]);
   assert.equal(second.id,ids[1]);
@@ -120,4 +123,14 @@ test("interactive feed resumes a public branch, respects unpublishing and requir
   await prisma.story.update({where:{id:ids[1]},data:{visibility:"private_user"}});
   assert.deepEqual(await loadFeed("1",memory,owner,[],false,ids[0]),[]);
   assert.ok(!(await resume(ids[1])).some(item=>item.id===ids[1]));
+});
+
+test("legacy story choices become paragraph bookmarks exactly once", async () => {
+  const { readMemory } = await import("@/lib/feed/server");
+  const old = { recent: [], liked: [], skipped: [], cue: { id: "a", part: 2, answers: [0, 1, 1] },
+    paused: [{ id: "b", part: 3, answers: [] }, { id: "c", part: 3, answers: [1, 1, 0] }] };
+  const migrated = readMemory(JSON.stringify(old));
+  assert.deepEqual(migrated.cue, { id: "a", part: 5 });
+  assert.deepEqual(migrated.paused, [{ id: "b", part: 3 }, { id: "c", part: 6 }]);
+  assert.deepEqual(readMemory(JSON.stringify(migrated)), migrated);
 });

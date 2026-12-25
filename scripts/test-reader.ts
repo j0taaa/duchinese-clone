@@ -5,7 +5,6 @@ import { alignPinyin, tokenizeChineseTextWithPinyin } from "@/lib/dictionary";
 import { offlineLesson } from "@/lib/offline-lesson";
 import { seedStories } from "@/lib/seed-stories";
 import { scheduleReview } from "@/lib/word-review";
-import { conversations } from "@/shared/conversations";
 import { emptyFeed, addStory } from "@/shared/feed";
 import { matchesPinyin } from "@/shared/pinyin";
 
@@ -59,11 +58,10 @@ test("standalone downloads contain an escaped glossary and reject private storie
   assert.throws(() => offlineLesson({ ...story, visibility: "private_user" }));
 });
 
-test("the first swipe works offline after rendering, and the feed keeps a bounded window", () => {
+test("the mobile feed contains only stories and keeps a bounded window", () => {
   const story = { id: "first", hskLevel: "1" as const };
   let feed = addStory(emptyFeed<typeof story>(), story);
-  assert.equal(feed.items.length, 2);
-  assert.ok("chat" in feed.items[1]);
+  assert.deepEqual(feed.items, [{ key: 0, story }]);
   for (let i = 0; i < 90; i++) {
     feed = addStory(feed, { ...story, id: String(i) });
     assert.ok(feed.items.length <= 18);
@@ -77,70 +75,25 @@ test("the first swipe works offline after rendering, and the feed keeps a bounde
   assert.equal(new Set(feed.recent).size, 40);
 });
 
-test("a single available story always has a conversation between replays", () => {
-  const story = { id: "only", hskLevel: "6" as const };
-  let feed = emptyFeed<typeof story>();
-  for (let i = 0; i < 10; i++) feed = addStory(feed, story);
+test("story replays get distinct slide keys without inserting a reply prompt", () => {
+  const story = { id: "only" };
+  const feed = addStory(addStory(emptyFeed<typeof story>(), story), story);
   assert.deepEqual(feed.recent, ["only"]);
-  for (let i = 1; i < feed.items.length; i++) {
-    assert.notEqual("chat" in feed.items[i], "chat" in feed.items[i - 1]);
-  }
+  assert.deepEqual(feed.items, [{ key: 0, story }, { key: 1, story }]);
 });
 
-test("every conversation offers different responses and complete reading help", () => {
-  for (const chats of Object.values(conversations)) {
-    assert.ok(chats.length >= 2);
-    for (const { prompt, options } of chats) {
-      assert.equal(options.length, 2);
-      assert.notEqual(options[0][1][0], options[1][1][0]);
-      for (const [hanzi, pinyin, english] of [prompt, ...options.flat()]) {
-        assert.ok(english.trim());
-        assert.equal(alignPinyin(hanzi, pinyin).length, hanzi.match(/\p{Script=Han}/gu)?.length, hanzi);
-      }
-    }
+test("all feed stories have a single reading edition with substantial text per level", async () => {
+  const { episodes, asSection } = await import("@/lib/feed/episodes");
+  const long = new Set<string>();
+  for (const episode of episodes) {
+    const story = seedStories.find(s => s.slug === episode.slug)!;
+    assert.deepEqual(story.sections, episode.lines.map(asSection));
+    const size = story.hanziText.match(/\p{Script=Han}/gu)!.length;
+    assert.ok(size >= 100, story.slug);
+    if (size >= 400) long.add(story.hskLevel);
+    assert.ok(story.sections.every(s => s.english && s.pinyin));
   }
-});
-
-test("all feed paths, including non-default endings, resolve to the expected text", async () => {
-  const { episodes, readingEdition, otherRoute } = await import("@/lib/feed/episodes");
-  const { turn, scene } = await import("@/lib/feed/model");
-  assert.deepEqual(new Set(episodes.filter(e => e.rounds.length >= 8).map(e => e.level)), new Set(["1","2","3","4","5","6"]));
-  for (const e of episodes) {
-    assert.ok(e.rounds.length >= 3);
-    for (const [prompt] of e.rounds) assert.ok(prompt[0].match(/\p{Script=Han}/gu)!.length >= 20, e.slug);
-    const lines = [...readingEdition(e), ...otherRoute(e)];
-    for (const {hanzi, pinyin, english} of lines) {
-      assert.ok(english.trim());
-      assert.equal(alignPinyin(hanzi, pinyin).length, hanzi.match(/\p{Script=Han}/gu)?.length, hanzi);
-    }
-    for (let path = 0; path < 2 ** e.rounds.length; path++) {
-      const answers: number[] = [];
-      for (const [part, round] of e.rounds.entries()) {
-        const lesson = { rounds:e.rounds.length, callback:!!e.ending } as import("@/lib/feed/model").Lesson;
-        const cue = { id:e.slug, part, answers };
-        const pending = turn(lesson,cue);
-        assert.equal(pending.finished, false);
-        assert.equal(lines[pending.prompt].hanzi, round[0][0]);
-        const pick = (path >> part) & 1;
-        answers.push(pick);
-        const result = turn(lesson, cue);
-        const frame = scene(lesson, cue);
-        assert.equal(frame.reply, result.reply);
-        assert.equal(frame.back, part);
-        assert.equal(frame.finished, result.finished);
-        if (!frame.finished) {
-          const next = { ...cue, part: part + 1 };
-          assert.deepEqual(frame, scene(lesson, next));
-          assert.equal(lines[frame.prompts[0]].hanzi, e.rounds[part + 1][0][0]);
-          assert.deepEqual(frame.choices, turn(lesson, next).choices);
-        }
-        assert.equal(lines[result.reply].hanzi, round[pick * 2 + 1][0]);
-        assert.equal(lines[result.reply + 1].hanzi, round[pick * 2 + 2][0]);
-        assert.equal(result.finished,part === e.rounds.length - 1);
-        if (result.finished && e.ending) assert.equal(lines[result.ending!].hanzi, e.ending[answers[0]][0]);
-      }
-    }
-  }
+  assert.deepEqual(long, new Set(["1", "2", "3", "4", "5", "6"]));
 });
 
 test("feed diversity separates similar plots and cycles through fresh posts before replay", async () => {
@@ -159,11 +112,11 @@ test("feed diversity separates similar plots and cycles through fresh posts befo
   assert.equal(selectBatch(pool,{...memory,recent:order},[],new Set(),1,false,()=>.5)[0],order[0]);
 });
 
-test("completing a second story returns to the first saved decision", async () => {
+test("completing a second story returns to the first saved paragraph", async () => {
   const { bookmark, savedCue } = await import("@/lib/feed/model");
   const h: import("@/lib/feed/model").History = { recent: [], liked: [], skipped: [] };
-  const a = { id: "a", part: 2, answers: [1, 0] };
-  const b = { id: "b", part: 1, answers: [] };
+  const a = { id: "a", part: 2 };
+  const b = { id: "b", part: 1 };
   bookmark(h, a, false);
   bookmark(h, b, false);
   assert.deepEqual(savedCue(h, "a"), a);
@@ -181,7 +134,7 @@ test("skipping a resumed scene stops it from being pinned on every visit", async
   const rows = seedStories.filter(s => s.hskLevel === "1")
     .map(s => ({ ...s, id: s.slug, isSeeded: true, seriesGroupSlug: null, seriesEpisode: null }));
   const id = "breakfast-hotline";
-  const memory = { recent: [id], liked: [id], skipped: [id], cue: { id, part: 2, answers: [1, 0] } };
+  const memory = { recent: [id], liked: [id], skipped: [id], cue: { id, part: 2 } };
   assert.notEqual(selectBatch(rows, memory, [], new Set(), 1, true)[0], id);
   assert.equal(selectBatch(rows, { ...memory, skipped: [] }, [], new Set(), 1, true)[0], id);
 });
@@ -194,17 +147,10 @@ test("feed allows ordinary prefetches, limits bursts and refills independently",
   assert.equal(allowFeedRequest("a", 300), true);
 });
 
-test("reading pages group short paragraphs and retain saved section indexes", async () => {
-  const { scene, readingPages } = await import("@/lib/feed/model");
-  const sections = [12, 13, 14, 30, 18, 70].map(size => ({ hanzi: "字".repeat(size) }));
-  const lesson = { level: "1", rounds: 0, sections } as import("@/lib/feed/model").Lesson;
-  const pages = readingPages(sections, lesson.level);
-  assert.deepEqual(pages, [[0, 1, 2], [3, 4], [5]]);
-  for (const [part] of sections.entries()) {
-    const frame = scene(lesson, { id: "story", part, answers: [] });
-    assert.ok(frame.prompts.includes(part));
-    assert.equal(frame.next, pages[frame.page + 1]?.[0]);
-    assert.equal(frame.back, pages[frame.page - 1]?.[0]);
-    assert.equal(frame.finished, part === 5);
-  }
+test("restore keeps valid paragraphs and resets stale or unrelated positions", async () => {
+  const { restore } = await import("@/lib/feed/model");
+  const lesson = { id: "story", sections: Array(8) } as import("@/lib/feed/model").Lesson;
+  assert.equal(restore(lesson, { id: "story", part: 7 }).part, 7);
+  assert.equal(restore(lesson, { id: "story", part: 8 }).part, 0);
+  assert.deepEqual(restore(lesson, { id: "other", part: 4 }), { id: "story", part: 0 });
 });

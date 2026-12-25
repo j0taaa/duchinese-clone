@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { isDatabaseUnavailable } from "@/lib/db-availability";
-import { alignPinyin, buildReaderStory, tokenizeChineseTextWithPinyin } from "@/lib/dictionary";
-import { bySlug, otherRoute, readingEdition } from "@/lib/feed/episodes";
+import { alignPinyin, buildReaderStory } from "@/lib/dictionary";
 import type { History, Lesson } from "@/lib/feed/model";
 import { profile, selectBatch } from "@/lib/feed/selection";
 import { prisma } from "@/lib/prisma";
@@ -10,7 +9,13 @@ import { hskLevelValues, type AppStory, type HskLevel } from "@/lib/stories";
 import { visibleStoriesWhere } from "@/lib/story-visibility";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
-const cue = z.object({ id, part: z.int().min(0).max(10000), answers: z.array(z.union([z.literal(0), z.literal(1)])).max(64) });
+// Older bookmarks used one turn for what are now two paragraphs.
+const cue = z.object({
+  id, part: z.int().min(0).max(10000),
+  answers: z.array(z.union([z.literal(0), z.literal(1)])).max(64).optional(),
+}).transform(({ id, part, answers }) => ({
+  id, part: answers?.length ? part * 2 + Number(answers.length > part) : part,
+}));
 const memory = z.object({
   recent: z.array(id).max(32),
   liked: z.array(id).max(6),
@@ -35,16 +40,8 @@ export function readMemory(cookie?: string): History {
 }
 
 function lesson(story: AppStory, history: History, completed: Set<string>, nextId?: string): Lesson {
-  const episode = story.isSeeded ? bySlug.get(story.slug) : undefined;
   const { tone, format } = profile(story);
-  // Both branches must come from the same edition during a seed rollout.
-  const source = episode ? { ...story, sections: readingEdition(episode) } : story;
-  const sections = [...buildReaderStory(source).tokenizedSections];
-  if (episode) {
-    for (const line of otherRoute(episode)) {
-      sections.push({ ...line, tokens: tokenizeChineseTextWithPinyin(line.hanzi, line.pinyin) });
-    }
-  }
+  const sections = buildReaderStory(story).tokenizedSections;
   // Keep the authored pronunciation (neutral tones and tone changes included).
   const prepared = sections.map(section => {
     const sounds = alignPinyin(section.hanzi, section.pinyin);
@@ -61,7 +58,7 @@ function lesson(story: AppStory, history: History, completed: Set<string>, nextI
     id: story.id, slug: story.slug, label: story.titleTranslation, title: story.title,
     author: story.authorName, level: story.hskLevel,
     completed: completed.has(story.id), replay: history.recent.includes(story.id) || completed.has(story.id),
-    sections: prepared, rounds: episode?.rounds.length ?? 0, callback: !!episode?.ending, format, tone, nextId,
+    sections: prepared, format, tone, nextId,
   };
 }
 
