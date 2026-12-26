@@ -7,7 +7,7 @@ test("opening, section exposure, rereading and completion are independent and ac
 }, async () => {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   const { prisma } = await import("@/lib/prisma");
-  const { markStoryRead, listReadStoryIdsForUser } = await import("@/lib/story-progress");
+  const { markStoryRead, listReadStoryIdsForUser, getReadingCounts } = await import("@/lib/story-progress");
   const userId = randomUUID();
   const storyId = randomUUID();
   try {
@@ -33,8 +33,11 @@ test("opening, section exposure, rereading and completion are independent and ac
     await markStoryRead(userId, storyId, { sectionIndex: 1 });
     assert.equal((await prisma.storyRead.findFirstOrThrow({ where: { userId } })).lastSection, 1);
     assert.deepEqual(await listReadStoryIdsForUser(userId), []);
+    assert.deepEqual(await getReadingCounts(userId), { stories: 0, characters: 2 });
     await markStoryRead(userId, storyId, { completed: true });
     assert.deepEqual(await listReadStoryIdsForUser(userId), [storyId]);
+    assert.deepEqual(await getReadingCounts(userId), { stories: 1, characters: 2 });
+    assert.deepEqual(await getReadingCounts(randomUUID()), { stories: 0, characters: 0 });
     assert.equal((await stats()).find((entry) => entry.hanzi === "我")?.readCount, 1);
   } finally {
     await prisma.story.deleteMany({ where: { id: storyId } });

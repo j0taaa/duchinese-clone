@@ -282,6 +282,7 @@ export function purchaseDetails(purchase: CoinPurchase): PurchaseDetails {
   return {
     id: purchase.id,
     packId: purchase.packId,
+    ...(purchase.status === "pending" && !purchase.jaymoneyChargeId ? { retryPayerName: purchase.payerName } : {}),
     coins: purchase.coins,
     status: purchase.status,
     amountExactCents: purchase.amountExactCents,

@@ -10,6 +10,7 @@ export type CoinPackOption = {
 export type PurchaseDetails = {
   id: string;
   packId: string;
+  retryPayerName?: string;
   coins: number;
   status: CoinPurchaseStatus;
   amountExactCents: number | null;

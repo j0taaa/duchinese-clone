@@ -9,7 +9,7 @@ test("public and private libraries, feed selection, seed refresh and ownership",
   delete process.env.OPENROUTER_API_KEY;
   const { prisma } = await import("@/lib/prisma");
   const { libraryFilters, libraryPage, unpublishStory } = await import("@/lib/library");
-  const { findFeedLesson, getAccessibleStoryBySlug } = await import("@/lib/story-catalog");
+  const { findFeedLesson, getAccessibleStoryBySlug, getPublicAuthorProfile } = await import("@/lib/story-catalog");
   const { resolveNextInfiniteStory } = await import("@/lib/infinite-feed");
   const { seedStarterStories } = await import("@/lib/seed-service");
   const { seedStories } = await import("@/lib/seed-stories");
@@ -23,6 +23,13 @@ test("public and private libraries, feed selection, seed refresh and ownership",
   await prisma.user.createMany({ data: [owner, reader].map((id) => ({ id, email: id + "@example.test", name: "Reader" })) });
   await seedStarterStories(seedStories);
   assert.equal(await seedStarterStories(seedStories), 0);
+  const { getSeriesOverviewBySlug, getAccessibleSeriesBySlug } = await import("@/lib/story-catalog");
+  const overview = await getSeriesOverviewBySlug("city-routines");
+  const full = await getAccessibleSeriesBySlug("city-routines");
+  assert.equal(overview?.stories.length, 3);
+  assert.deepEqual(overview?.storySlugs, full?.storySlugs);
+  assert.ok(overview?.stories.every(s => s.visibility === "public_seeded" && !("sections" in s)));
+  assert.ok(full?.stories.every(s => s.englishTranslation && s.sections.length));
   const coffee = await libraryPage(libraryFilters({ q: "coffee" }));
   assert.equal(coffee.stories.filter((s) => s.seriesGroupSlug === "city-routines").length, 3);
   for (const hskLevel of ["1", "2", "3", "4", "5", "6"] as const) {
@@ -49,6 +56,12 @@ test("public and private libraries, feed selection, seed refresh and ownership",
   const filters = libraryFilters({ q: owner });
   const [published] = (await libraryPage(filters)).stories;
   assert.ok(published);
+  const profile = await getPublicAuthorProfile(owner);
+  assert.deepEqual(profile?.stories.map(story => story.id), [published.id]);
+  assert.equal(profile?.stories[0].authorName, "Reader");
+  assert.ok(profile && !("sections" in profile.stories[0]));
+  assert.deepEqual((await getPublicAuthorProfile(reader))?.stories, []);
+  assert.equal(await getPublicAuthorProfile(randomUUID()), null);
   const continuous = { hskLevel: "1" as const, userId: reader, continuous: true, tier: "free" as const };
   const firstPick = await resolveNextInfiniteStory(continuous);
   assert.equal(firstPick?.story.id, published.id);

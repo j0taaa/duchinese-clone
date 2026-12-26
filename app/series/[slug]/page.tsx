@@ -13,7 +13,7 @@ import { getGenerationOptions } from "@/lib/ai-quota";
 import { getServerSession } from "@/lib/session";
 import { getSharedSeriesAuthor } from "@/lib/series";
 import { completedIds } from "@/lib/library";
-import { getAccessibleSeriesBySlug } from "@/lib/story-service";
+import { getSeriesOverviewBySlug } from "@/lib/story-service";
 import { getViewCounts } from "@/lib/view-buffer";
 
 type SeriesPageProps = {
@@ -24,7 +24,7 @@ type SeriesPageProps = {
 
 export async function generateMetadata({ params }: SeriesPageProps) {
   const [{ slug }, session] = await Promise.all([params, getServerSession()]);
-  const series = await getAccessibleSeriesBySlug(slug, session?.user.id);
+  const series = await getSeriesOverviewBySlug(slug, session?.user.id);
 
   if (!series) {
     return {
@@ -40,9 +40,13 @@ export async function generateMetadata({ params }: SeriesPageProps) {
 
 export default async function SeriesPage({ params }: SeriesPageProps) {
   const [{ slug }, session] = await Promise.all([params, getServerSession()]);
-  const series = await getAccessibleSeriesBySlug(slug, session?.user.id);
+  const series = await getSeriesOverviewBySlug(slug, session?.user.id);
   if (!series) notFound();
-  const readStoryIds = await completedIds(session?.user.id, series.stories.map(({ id }) => id));
+  const storyIds = series.stories.map((story) => story.id);
+  const [readStoryIds, viewCounts] = await Promise.all([
+    completedIds(session?.user.id, storyIds),
+    getViewCounts(storyIds),
+  ]);
 
   const readIds = new Set(readStoryIds);
   const episodeCount = series.stories.length;
@@ -51,8 +55,6 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
   const readingTarget = firstUnread ?? series.stories[0];
   const readingLabel = !firstUnread ? "Read again" : seriesReadCount > 0 ? "Continue reading" : "Start reading";
 
-  const storyIds = series.stories.map((story) => story.id);
-  const viewCounts = storyIds.length ? await getViewCounts(storyIds) : new Map<string, number>();
   const seriesAuthor = getSharedSeriesAuthor(series.stories);
 
   const ownerId = series.stories[0]?.authorUserId;

@@ -9,10 +9,8 @@ import { SeriesCard } from "@/components/series-card";
 import { StoryCard } from "@/components/story-card";
 import { partitionStoriesIntoSeriesAndStandalone } from "@/lib/series";
 import { getServerSession } from "@/lib/session";
-import {
-  getPublicAuthorProfile,
-  listReadStoryIdsForUser,
-} from "@/lib/story-service";
+import { completedIds } from "@/lib/library";
+import { getPublicAuthorProfile } from "@/lib/story-service";
 import { getViewCounts } from "@/lib/view-buffer";
 
 type AuthorPageProps = {
@@ -46,9 +44,10 @@ export default async function AuthorProfilePage({ params }: AuthorPageProps) {
   }
 
   const { user, stories } = data;
+  const ids = stories.map((story) => story.id);
   const [readStoryIds, storyViewCounts] = await Promise.all([
-    session ? listReadStoryIdsForUser(session.user.id) : Promise.resolve([]),
-    stories.length ? getViewCounts(stories.map((story) => story.id)) : Promise.resolve(new Map<string, number>()),
+    completedIds(session?.user.id, ids),
+    getViewCounts(ids),
   ]);
   const readIds = new Set(readStoryIds);
   const { series: authorSeries, standalone } = partitionStoriesIntoSeriesAndStandalone(stories);

@@ -53,6 +53,16 @@ export async function markStoryRead(userId: string, storyId: string, progress: P
   });
 }
 
+export async function getReadingCounts(userId: string) {
+  // Both tables are unique per reader and story/character. Only the totals reach the profile.
+  const [counts] = await prisma.$queryRaw<{ stories: number; characters: number }[]>`
+    SELECT
+      (SELECT count(*)::int FROM "story_read" WHERE "userId" = ${userId} AND "completedAt" IS NOT NULL) AS stories,
+      (SELECT count(*)::int FROM "vocabulary_read" WHERE "userId" = ${userId}) AS characters
+  `;
+  return counts;
+}
+
 export async function listReadStoryIdsForUser(userId: string) {
   const reads = await prisma.storyRead.findMany({
     where: { userId, completedAt: { not: null } },

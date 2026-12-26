@@ -7,19 +7,15 @@ import { ProfileAiUsage } from "@/components/profile-ai-usage";
 import { SignOutButton } from "@/components/sign-out-button";
 import { getGenerationOptions } from "@/lib/ai-quota";
 import { requireServerSession } from "@/lib/session";
-import {
-  getAiUsageProfileData,
-  getVocabularyReadStatsForUser,
-  listReadStoryIdsForUser,
-} from "@/lib/story-service";
+import { getReadingCounts } from "@/lib/story-progress";
+import { getAiUsageProfileData } from "@/lib/story-service";
 
 export default async function ProfilePage() {
   const session = await requireServerSession();
   const { name, email, id } = session.user;
-  const [usage, readStoryIds, vocabularyStats, generationOptions] = await Promise.all([
+  const [usage, reading, generationOptions] = await Promise.all([
     getAiUsageProfileData(id),
-    listReadStoryIdsForUser(id),
-    getVocabularyReadStatsForUser(id),
+    getReadingCounts(id),
     getGenerationOptions(id),
   ]);
   const initials = name
@@ -68,11 +64,11 @@ export default async function ProfilePage() {
               <dl className="grid grid-cols-2 gap-3">
                 <div className="min-w-0 rounded-xl border border-border bg-card p-3">
                   <dt className="text-sm text-muted-foreground">Stories read</dt>
-                  <dd className="mt-1 wrap-break-word text-xl font-semibold tabular-nums">{readStoryIds.length.toLocaleString()}</dd>
+                  <dd className="mt-1 wrap-break-word text-xl font-semibold tabular-nums">{reading.stories.toLocaleString()}</dd>
                 </div>
                 <div className="min-w-0 rounded-xl border border-border bg-card p-3">
                   <dt className="text-sm text-muted-foreground">Characters seen</dt>
-                  <dd className="mt-1 wrap-break-word text-xl font-semibold tabular-nums">{vocabularyStats.size.toLocaleString()}</dd>
+                  <dd className="mt-1 wrap-break-word text-xl font-semibold tabular-nums">{reading.characters.toLocaleString()}</dd>
                 </div>
               </dl>
             </section>

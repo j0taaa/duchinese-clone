@@ -49,7 +49,7 @@ test("billing and generation in a disposable database", { skip: !database && "Se
   const { resolveNextInfiniteStory } = await import("@/lib/infinite-feed");
   const { applyCoinChange, getCoinBalance } = await import("@/lib/coins");
   const { recoverBilling } = await import("@/lib/coin-recovery");
-  const { createCoinPurchase, processJaymoneyWebhook, reconcilePurchase, cancelCoinPurchase, checkoutAvailable } =
+  const { createCoinPurchase, purchaseDetails, processJaymoneyWebhook, reconcilePurchase, cancelCoinPurchase, checkoutAvailable } =
     await import("@/lib/coin-billing");
 
   await prisma.user.create({ data: { id: userId, name: "Test", email: `${userId}@example.test`, coinBalance: 100 } });
@@ -61,6 +61,8 @@ test("billing and generation in a disposable database", { skip: !database && "Se
   let modelCalls = 0;
   let state = "pending";
   let charge: Record<string, unknown> = {};
+  let failSetup = false;
+  const attempts: (string | null)[] = [];
   let billed = 0.002;
   let useFocus = false;
   let revision = "";
@@ -69,6 +71,8 @@ test("billing and generation in a disposable database", { skip: !database && "Se
     if (url.startsWith("https://payments.invalid/")) {
       if (url.endsWith("/cancel")) state = "canceled";
       if (url.endsWith("/charges")) {
+        attempts.push(new Headers(options.headers).get("Idempotency-Key"));
+        if (failSetup) throw new Error("Simulated lost response");
         const { amount, metadata } = JSON.parse(String(options.body));
         charge = {
           id: "ch_" + randomUUID(), project: "test", livemode: false, amount, metadata,
@@ -203,7 +207,20 @@ test("billing and generation in a disposable database", { skip: !database && "Se
   });
 
   await t.test("two callbacks and simultaneous polling result in a single credit", async () => {
-    const pending = await buy();
+    failSetup = true;
+    await assert.rejects(buy());
+    failSetup = false;
+    const reservation = await prisma.coinPurchase.findFirstOrThrow({ where: { userId, status: "pending" } });
+    assert.equal(reservation.jaymoneyChargeId, null);
+    const reload = purchaseDetails(reservation);
+    assert.equal(reload.retryPayerName, "Test Buyer");
+    assert.equal(reload.packId, "starter");
+    await prisma.coinPurchase.update({ where: { id: reservation.id }, data: { lastCreateAttemptAt: new Date(0) } });
+    const pending = await createCoinPurchase(userId, { packId: reload.packId, payerName: reload.retryPayerName });
+    assert.equal(pending.id, reservation.id);
+    assert.ok(pending.jaymoneyChargeId);
+    assert.equal(purchaseDetails(pending).retryPayerName, undefined);
+    assert.deepEqual(attempts.slice(-2), [pending.id, pending.id]);
     const other = await createCoinPurchase(userId, { packId: "best", payerName: "Test Buyer" });
     assert.equal(other.id, pending.id);
     state = "paid";

@@ -161,7 +161,7 @@ export function getSeriesForStory<TStory extends StorySummary>(storySlug: string
  * When every episode that has an author is by the same account (e.g. mixed with
  * starter lessons that have no author), return that author for series-level attribution.
  */
-export function getSharedSeriesAuthor(stories: AppStory[]): {
+export function getSharedSeriesAuthor(stories: Pick<AppStory, "authorUserId" | "authorName">[]): {
   authorUserId: string;
   authorName: string;
 } | null {

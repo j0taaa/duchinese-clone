@@ -300,48 +300,25 @@ export async function listGeneratedStoriesForUser(userId: string) {
   return stories.map(mapStory);
 }
 
-export async function listPublicStoriesByAuthor(authorUserId: string) {
-  const stories = await prisma.story.findMany({
-    where: {
-      authorUserId,
-      visibility: "public_user",
-      isSeeded: false,
-    },
-    orderBy: {
-      createdAt: "desc",
-    },
-    include: {
-      author: {
-        select: {
-          name: true,
-        },
-      },
-    },
-  });
-
-  return stories.map(mapStory);
-}
-
-export async function getPublicAuthorProfile(userId: string) {
-  const user = await prisma.user.findUnique({
-    where: {
-      id: userId,
-    },
+export const getPublicAuthorProfile = cache(async function getPublicAuthorProfile(userId: string) {
+  const profile = await prisma.user.findUnique({
+    where: { id: userId },
     select: {
       id: true,
       name: true,
       image: true,
+      stories: {
+        where: { visibility: "public_user", isSeeded: false },
+        orderBy: { createdAt: "desc" },
+        select: { ...storySummarySelect, author: false },
+      },
     },
   });
+  if (!profile) return null;
 
-  if (!user) {
-    return null;
-  }
-
-  const stories = await listPublicStoriesByAuthor(userId);
-
-  return { user, stories };
-}
+  const { stories, ...user } = profile;
+  return { user, stories: stories.map(story => mapStorySummary({ ...story, author: user })) };
+});
 
 export const getAccessibleStoryBySlug = cache(async function getAccessibleStoryBySlug(slug: string, userId?: string | null) {
   try {
@@ -377,18 +354,38 @@ export async function listPublicSeries(userId?: string | null) {
   return hydrateSeries(stories);
 }
 
-export const getAccessibleSeriesBySlug = cache(async function getAccessibleSeriesBySlug(slug: string, userId?: string | null) {
+function seriesWhere(slug: string, userId?: string | null): Prisma.StoryWhereInput {
   const seedSlugs = getSeedSeriesStorySlugs(slug);
   const group = { seriesGroupSlug: slug };
+  return {
+    AND: [
+      visibleStoriesWhere(userId),
+      seedSlugs.length ? { OR: [group, { slug: { in: seedSlugs } }] } : group,
+    ],
+  };
+}
 
+// The series page needs attribution and visibility. Generation still needs episode text.
+export const getSeriesOverviewBySlug = cache(async function getSeriesOverviewBySlug(slug: string, userId?: string) {
   try {
     const stories = await prisma.story.findMany({
-      where: {
-        AND: [
-          visibleStoriesWhere(userId),
-          seedSlugs.length ? { OR: [group, { slug: { in: seedSlugs } }] } : group,
-        ],
-      },
+      where: seriesWhere(slug, userId),
+      orderBy: [{ isSeeded: "desc" }, { createdAt: "desc" }],
+      select: { ...storySummarySelect, authorUserId: true, visibility: true },
+    });
+    return getSeriesBySlug(slug, stories.map(story => ({
+      ...mapStorySummary(story), authorUserId: story.authorUserId, visibility: story.visibility,
+    })));
+  } catch (error) {
+    if (!userId && isDatabaseUnavailable(error)) return getSeriesBySlug(slug, getFallbackSeedStories());
+    throw error;
+  }
+});
+
+export const getAccessibleSeriesBySlug = cache(async function getAccessibleSeriesBySlug(slug: string, userId?: string | null) {
+  try {
+    const stories = await prisma.story.findMany({
+      where: seriesWhere(slug, userId),
       orderBy: [{ isSeeded: "desc" }, { createdAt: "desc" }],
       include: { author: { select: { name: true } } },
     });

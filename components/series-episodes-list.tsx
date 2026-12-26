@@ -3,7 +3,7 @@ import Link from "next/link";
 
 import { HskBadge } from "@/components/hsk-badge";
 import { EmptyState } from "@/components/page";
-import type { AppStory } from "@/lib/stories";
+import type { AppStory, StorySummary } from "@/lib/stories";
 import { cn } from "@/lib/utils";
 
 export function SeriesEpisodesList({
@@ -12,7 +12,7 @@ export function SeriesEpisodesList({
   nextStoryId,
   viewCounts,
 }: {
-  stories: AppStory[];
+  stories: (StorySummary & Pick<AppStory, "visibility">)[];
   readIds: ReadonlySet<string>;
   nextStoryId?: string;
   viewCounts: ReadonlyMap<string, number>;

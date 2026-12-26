@@ -95,8 +95,8 @@ export default function AuthorScreen() {
           </View>
         ) : (
           <EmptyState
-            title="No public lessons yet"
-            message="This reader has not published any mobile lessons yet."
+            title={profile.series.length ? "No single lessons" : "No public lessons yet"}
+            message={profile.series.length ? "This reader publishes lessons in series." : "This reader has not published any mobile lessons yet."}
           />
         )}
       </View>

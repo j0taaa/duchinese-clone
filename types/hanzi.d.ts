@@ -15,3 +15,7 @@ declare module "hanzi" {
   const Hanzi: HanziModule;
   export default Hanzi;
 }
+
+declare module "hanzi/lib/data/index.js" {
+  export function loadCCEDICT(): string;
+}

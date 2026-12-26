@@ -1,4 +1,4 @@
-import Hanzi, { type DefinitionEntry } from "hanzi";
+import type { DefinitionEntry } from "hanzi";
 
 import { ensureDictionary, segmentText } from "@/lib/hanzi-segment";
 import { numberedPinyinToMarked, stripToneMarks } from "@/shared/pinyin";
@@ -123,13 +123,13 @@ export function alignPinyin(text: string, pinyin: string): string[] {
   // Joined spellings like "yínháng" need character boundaries. Match against
   // the possible readings of each character and discard partial alignments.
   if (units.length > characters.length || !units.length) return [];
-  ensureDictionary();
+  const dictionary = ensureDictionary();
   const joined = units.join("");
   const plain = stripToneMarks(joined);
   type Match = { syllable: string; previous: Match | null };
   let offsets = new Map<number, Match | null>([[0, null]]);
   for (const character of characters) {
-    const readings = new Set((Hanzi.definitionLookup(character) ?? [])
+    const readings = new Set((dictionary.definitionLookup(character) ?? [])
       .map((entry) => stripToneMarks(normalizePinyinForMatch(entry.pinyin))));
     const next = new Map<number, Match>();
     for (const [offset, previous] of offsets) {
@@ -173,7 +173,7 @@ export function lookupWordWithPinyin(
     return cachedResult;
   }
 
-  ensureDictionary();
+  const dictionary = ensureDictionary();
 
   if (!hasChinese(word)) {
     const plainToken = {
@@ -186,7 +186,7 @@ export function lookupWordWithPinyin(
     return plainToken;
   }
 
-  const entry = pickBestEntry(Hanzi.definitionLookup(word), expectedPinyin);
+  const entry = pickBestEntry(dictionary.definitionLookup(word), expectedPinyin);
 
   if (!entry) {
     const missingToken = {

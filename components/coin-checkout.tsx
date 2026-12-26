@@ -101,7 +101,7 @@ export function CoinCheckout({
     }
   }
 
-  async function startPurchase(packId: string) {
+  async function startPurchase(packId: string, checkoutName = name) {
     if (creating) return;
     setCreating(true);
     setError(null);
@@ -109,7 +109,7 @@ export function CoinCheckout({
       const res = await fetch("/api/billing/purchases", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ packId, payerName: name }),
+        body: JSON.stringify({ packId, payerName: checkoutName }),
       });
       const data = (await res.json()) as PurchaseResponse;
       if (!res.ok || !data.purchase) {
@@ -155,7 +155,7 @@ export function CoinCheckout({
               <Button
                 variant="outline"
                 disabled={creating || !enabled}
-                onClick={() => void startPurchase(purchase.packId)}
+                onClick={() => void startPurchase(purchase.packId, purchase.retryPayerName)}
               >
                 {creating ? "Setting up…" : "Retry Pix setup"}
               </Button>
