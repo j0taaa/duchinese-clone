@@ -11,6 +11,13 @@ test("overflow pages preserve the full text, pronunciation, translation and word
       return splitSection(part) ?? [part];
     }));
   }
+  const chinese = pages.filter(part => part.hanzi);
+  assert.deepEqual(chinese.map(part => part.hanzi), tokens.map(token => token.text));
+  for (const [index, part] of chinese.entries()) {
+    assert.deepEqual(part.tokens, [tokens[index]]);
+    assert.equal(part.english + part.pinyin, "");
+  }
+  assert.ok(pages.every(part => !part.pinyin || !part.english));
   for (const key of ["hanzi", "pinyin", "english"]) {
     assert.equal(pages.map(part => part[key]).join(""), original[key]);
   }

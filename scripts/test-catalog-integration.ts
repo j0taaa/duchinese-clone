@@ -43,7 +43,8 @@ test("public and private libraries, feed selection, seed refresh and ownership",
     const next = await resolveNextInfiniteStory({
       hskLevel, userId: reader, tier: "free", excludeIds: [lesson.story.id],
     });
-    assert.notEqual(next?.story.id, lesson.story.id);
+    assert.ok(next, `Expected another free lesson for HSK ${hskLevel}`);
+    assert.notEqual(next.story.id, lesson.story.id);
   }
   assert.equal(await prisma.aiGenerationRequest.count({ where: { userId: reader } }), 0);
   const date = new Date();

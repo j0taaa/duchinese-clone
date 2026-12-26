@@ -22,7 +22,9 @@ test("mobile summaries contain no lesson bodies and both versions expose public 
   assert.equal(catalog.stories.length, seeds.length);
   assert.ok(catalog.stories.every((story) => !("sections" in story)));
   assert.ok(catalog.series.length > 0);
-  assert.ok(serializeSeriesFromStories(seeds).every((series) => series.isPublic));
+  const legacy = serializeSeriesFromStories(seeds);
+  assert.deepEqual(legacy.map(series => series.slug).sort(), catalog.series.map(series => series.slug).sort());
+  assert.ok(legacy.every((series) => series.isPublic));
   for (const series of catalog.series) {
     assert.equal(series.isPublic, true);
     assert.ok(!("stories" in series));
