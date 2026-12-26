@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, BookOpen, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { StoryCover } from "@/components/story-cover";
 import { ReaderActivity } from "@/components/reader-activity";
@@ -111,18 +111,8 @@ export function FeedScene(props: SceneProps) {
       </div>
       <div className="lane-content scrollbar-none" ref={content} onScroll={rememberPosition}
         role="region" aria-label="Story pages" tabIndex={0}>
-        <div className="lane-body">
-          {lesson.sections.map((section, index) => (
-            <div key={index} className="lane-paragraph">
-              <ReaderTokenLine tokens={section.tokens} sectionIndex={index} showCharacters
-                showPinyin={prefs.showPinyin} handlers={{
-                  activeWord: selected, selectedWord: selected, onPreviewWord: () => {},
-                  onSelectWord: word => { setSelected(word); props.onLookup(word.token.text); },
-                }} />
-              {prefs.showEnglish && <p className="lane-english">{section.english}</p>}
-            </div>
-          ))}
-        </div>
+        <StoryBody sections={lesson.sections} selected={selected} setSelected={setSelected}
+          showPinyin={prefs.showPinyin} showEnglish={prefs.showEnglish} onLookup={props.onLookup} />
         <div ref={progress} aria-hidden>
           {pages.map(({ ends }, i) => (
             <div key={i} className="lane-page-stop" style={{ left: i * 100 + "%" }}
@@ -160,3 +150,29 @@ export function FeedScene(props: SceneProps) {
     </>
   );
 }
+
+// A page turn changes the bookmark and pager, but the browser still lays
+// out the same columns. Skip rebuilding the word buttons on those updates.
+const StoryBody = memo(function StoryBody({
+  sections, selected, setSelected, showPinyin, showEnglish, onLookup,
+}: {
+  sections: Lesson["sections"];
+  selected: ReaderWord | null;
+  setSelected: (word: ReaderWord) => void;
+  onLookup: SceneProps["onLookup"];
+} & SceneProps["prefs"]) {
+  return (
+    <div className="lane-body">
+      {sections.map((section, index) => (
+        <div key={index} className="lane-paragraph">
+          <ReaderTokenLine tokens={section.tokens} sectionIndex={index} showCharacters
+            showPinyin={showPinyin} handlers={{
+              activeWord: selected, selectedWord: selected, onPreviewWord: () => {},
+              onSelectWord: word => { setSelected(word); onLookup(word.token.text); },
+            }} />
+          {showEnglish && <p className="lane-english">{section.english}</p>}
+        </div>
+      ))}
+    </div>
+  );
+});

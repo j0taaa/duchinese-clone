@@ -25,6 +25,8 @@ export function splitSection(section: StorySection): [StorySection, StorySection
     const fragment = (part: typeof tokens) => ({ ...empty, tokens: part, hanzi: part.map(t => t.text).join("") });
     return [fragment(tokens.slice(0, mid)), fragment(tokens.slice(mid))];
   }
+  // Splitting a single dictionary word into plain characters loses its lookup metadata.
+  if (tokens?.length === 1 && tokens[0].interactive) return null;
   const key = english ? "english" : pinyin ? "pinyin" : "hanzi";
   const text = section[key];
   const index = cut(text);

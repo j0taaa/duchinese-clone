@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Languages, Loader2, NotebookPen } from "lucide-react";
 import { ToolbarToggle } from "@/components/reader/toolbar-toggle";
@@ -139,12 +139,12 @@ export function InfiniteFeed({ initialLevel: level, initial, userId, history, sn
     saveHistory(key, memory.current);
   }
 
-  function lookup(word: string) {
+  const lookup = useCallback((word: string) => {
     if (!/^\p{Script=Han}{1,10}$/u.test(word)) return;
     const h = memory.current;
     h.focus = remember(h.focus ?? [], word, 5);
     saveHistory(key, h);
-  }
+  }, [key]);
 
   useLayoutEffect(() => {
     if (port.current && previousFirst.current !== firstKey) {

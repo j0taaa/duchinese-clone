@@ -233,7 +233,7 @@ export default function LibraryScreen() {
         </View>
       ) : null}
 
-      {!filteredSeries.length && !starterStories.length && !communityStories.length ? (
+      {!latestUserSeries.length && !latestUserStandalone.length && !filteredSeries.length && !starterStories.length && !communityStories.length ? (
         <EmptyState
           title="Nothing matched"
           message="The mobile library is wired up. There just are not any lessons under this filter yet."

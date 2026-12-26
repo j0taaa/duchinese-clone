@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import * as Speech from "expo-speech";
 
 import { colors, radius } from "@/lib/theme";
 import type { ReaderToken, StorySection } from "@/types/content";
 
-export function ReaderSectionCard({
+export const ReaderSectionCard = memo(function ReaderSectionCard({
   section,
   inline,
   audioText = section.hanzi,
@@ -103,7 +103,7 @@ export function ReaderSectionCard({
       ) : null}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {

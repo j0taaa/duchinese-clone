@@ -8,7 +8,6 @@ test("overflow pages preserve the full text, pronunciation, translation and word
   const pages = [original];
   for (let i = 0; i < 6; i++) {
     pages.splice(0, pages.length, ...pages.flatMap(part => {
-      if (part.tokens?.length === 1) return [part];
       return splitSection(part) ?? [part];
     }));
   }
@@ -17,4 +16,9 @@ test("overflow pages preserve the full text, pronunciation, translation and word
   }
   assert.deepEqual(pages.flatMap(part => part.tokens ?? []), tokens);
   assert.ok(pages.every(part => part.hanzi || part.pinyin || part.english));
+});
+
+test("a dictionary word stays interactive when it alone exceeds the available height", () => {
+  const tokens = [{ text: "银行", interactive: true }];
+  assert.equal(splitSection({ hanzi: "银行", english: "", pinyin: "", tokens }), null);
 });
